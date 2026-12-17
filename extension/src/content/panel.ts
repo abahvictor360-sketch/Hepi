@@ -1,7 +1,7 @@
 // The Hepi overlay: a draggable bubble, the floating panel and the on-page focus ring.
-import type { ControlMode, FilledField, NeedsYou, StepItem, TaskView, ToBackground } from "../shared/types";
-import { IDLE_VIEW } from "../shared/types";
-import { ICONS } from "./icons";
+import type { ControlMode, FilledField, GuideView, NeedsYou, StepItem, TaskView, ToBackground } from "../shared/types";
+import { GUIDE_OFF, IDLE_VIEW } from "../shared/types";
+import { ICONS, MARK } from "./icons";
 import { PANEL_CSS } from "./panel.css";
 import { HEPI_HOST_ID } from "./snapshot";
 import { Spring, project } from "./spring";
@@ -30,6 +30,9 @@ export class Panel {
   private ringTarget: HTMLElement | null = null;
 
   private view: TaskView = IDLE_VIEW;
+  private guide: GuideView = GUIDE_OFF;
+  private guideSeen = 0;
+  private guideBtn!: HTMLButtonElement;
   private mode: ControlMode = "confirm";
   private hasApiKey = true;
   private isOpen = false;
@@ -67,7 +70,7 @@ export class Panel {
       <div class="ring" aria-hidden="true"><span class="chip"></span></div>
       <section class="panel" role="complementary" aria-label="Hepi assistant">
         <div class="header">
-          <span class="logo" aria-hidden="true">H</span>
+          <span class="logo" aria-hidden="true">${MARK}</span>
           <span class="title">Hepi</span>
           <label class="sr-only" for="hepi-mode">Control mode</label>
           <select class="mode" id="hepi-mode" title="Control mode">
@@ -75,6 +78,7 @@ export class Panel {
             <option value="confirm">Confirm</option>
             <option value="auto">Auto</option>
           </select>
+          <button class="icon-btn guide-btn" data-act="guide" aria-pressed="false" aria-label="Guide me: watch this page and suggest what to do" title="Guide me">${ICONS.eye}</button>
           <button class="icon-btn" data-act="settings" aria-label="Open Hepi settings" title="Settings">${ICONS.settings}</button>
           <button class="icon-btn" data-act="minimise" aria-label="Minimise Hepi" title="Minimise">${ICONS.minimise}</button>
         </div>
@@ -88,7 +92,7 @@ export class Panel {
         <div class="sr-only" aria-live="polite"></div>
         <div class="sr-only" aria-live="assertive"></div>
       </section>
-      <button class="bubble" aria-label="Open Hepi assistant" aria-expanded="false">H<span class="badge"></span></button>
+      <button class="bubble" aria-label="Open Hepi assistant" aria-expanded="false">${MARK}<span class="badge"></span></button>
     `;
     this.shadow.append(style, root);
 
@@ -101,6 +105,7 @@ export class Panel {
     this.sendBtn = $(".composer button");
     this.footer = $(".footer");
     this.modeSelect = $("select.mode");
+    this.guideBtn = $(".guide-btn");
     const lives = root.querySelectorAll<HTMLDivElement>("[aria-live]");
     this.livePolite = lives[0];
     this.liveAssertive = lives[1];
@@ -136,13 +141,24 @@ export class Panel {
     this.panel.classList.toggle("open", open);
     this.bubble.setAttribute("aria-expanded", String(open));
     this.bubble.setAttribute("aria-label", open ? "Close Hepi assistant" : "Open Hepi assistant");
+    if (open) {
+      this.guideSeen = this.guide.updatedAt;
+      this.bubble.classList.remove("info");
+    }
     this.placePanel();
     if (open) setTimeout(() => this.focusBest(), 50);
   }
 
-  render(view: TaskView, mode: ControlMode, hasApiKey: boolean) {
+  render(view: TaskView, mode: ControlMode, hasApiKey: boolean, guide: GuideView = GUIDE_OFF) {
     const wasNeed = this.view.needsYou?.id;
     this.view = view;
+    this.guide = guide;
+    this.guideBtn.setAttribute("aria-pressed", String(guide.on));
+    this.guideBtn.classList.toggle("on", guide.on);
+    // New suggestions while the panel is closed: show a small dot on the bubble.
+    const fresh = guide.on && guide.updatedAt > this.guideSeen && guide.suggestions.length > 0;
+    if (this.isOpen) this.guideSeen = guide.updatedAt;
+    this.bubble.classList.toggle("info", fresh && !this.isOpen);
     this.mode = mode;
     this.hasApiKey = hasApiKey;
     this.modeSelect.value = mode;
@@ -157,7 +173,8 @@ export class Panel {
 
     this.body.innerHTML = [
       !hasApiKey ? this.setupNotice() : "",
-      view.status === "idle" && hasApiKey ? this.idleBlock() : "",
+      guide.on && hasApiKey && !busy ? this.guideBlock(guide) : "",
+      view.status === "idle" && hasApiKey ? this.idleBlock(guide.on) : "",
       view.status !== "idle" ? this.taskBlock(view) : "",
       view.needsYou ? this.needsBlock(view.needsYou) : "",
       view.steps.length ? this.stepsBlock(view.steps) : "",
@@ -174,7 +191,7 @@ export class Panel {
 
     this.footer.innerHTML = `
       ${busy ? `<button class="btn danger" data-act="stop" title="Stop (Esc)">${ICONS.stop}Stop</button>` : `<span>${modeHint(mode)}</span>`}
-      <span>${view.costUsd > 0 ? `≈ $${view.costUsd.toFixed(view.costUsd < 0.1 ? 3 : 2)}` : ""}
+      <span>${view.costUsd + guide.costUsd > 0 ? `≈ $${(view.costUsd + guide.costUsd).toFixed(view.costUsd + guide.costUsd < 0.1 ? 3 : 2)}` : ""}
       <button class="btn link" data-act="log">Log</button></span>`;
 
     // Announcements for screen readers.
@@ -211,8 +228,32 @@ export class Panel {
       <div class="quick" style="margin-top:8px"><button class="btn primary" data-act="settings">${ICONS.settings}Open settings</button></div></div>`;
   }
 
-  private idleBlock() {
-    return `<div class="notice">Hi! I can fill in forms and do tasks on this page. You stay in control: I'll ask before anything important.</div>
+  private guideBlock(g: GuideView) {
+    const status =
+      g.status === "thinking" ? "Looking at the page…"
+      : g.status === "paused" ? "Paused to save cost"
+      : g.status === "error" ? "Couldn't update"
+      : g.updatedAt ? `Updated ${new Date(g.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+      : "Watching…";
+    const suggestions = g.suggestions
+      .map(
+        (s) => `<li class="sugg"><span>${esc(s.text)}</span><span class="row">
+          ${s.elementId ? `<button class="btn" data-act="show" data-el="${esc(s.elementId)}">Show me</button>` : ""}
+          ${s.goal ? `<button class="btn primary" data-goal="${esc(s.goal)}">Do it</button>` : ""}</span></li>`,
+      )
+      .join("");
+    return `<div class="guide" role="region" aria-label="Guide me">
+      <div class="guide-head"><span class="eyebrow">${ICONS.eye}Guide me</span><span class="muted">${esc(status)}</span></div>
+      ${g.summary ? `<p class="g-summary">${esc(g.summary)}</p>` : ""}
+      ${g.prediction ? `<p class="g-pred"><strong>Likely next:</strong> ${esc(g.prediction)}</p>` : ""}
+      ${suggestions ? `<ul class="suggs" aria-label="Suggestions">${suggestions}</ul>` : ""}
+      ${g.status === "paused" ? `<div class="row"><button class="btn primary" data-act="guide-resume">Resume</button></div>` : ""}
+      ${g.error ? `<p class="error">${esc(g.error)}</p>` : ""}
+    </div>`;
+  }
+
+  private idleBlock(guideOn = false) {
+    return `${guideOn ? "" : `<div class="notice">Hi! I can fill in forms and do tasks on this page, or press the eye to have me watch the page and suggest what to do. You stay in control: I'll ask before anything important.</div>`}
       <div class="quick">
         <button class="btn primary" data-goal="Fill in this form for me using my profile, page by page. Show me everything for review before it is submitted.">${ICONS.form}Fill this form</button>
         <button class="btn" data-goal="What is on this page? Give me a short summary of what I can do here.">${ICONS.eye}What's on this page?</button>
@@ -324,6 +365,12 @@ export class Panel {
         return this.toggle(false);
       case "settings":
         return this.send({ type: "openSettings" });
+      case "guide":
+        return this.send({ type: "guide", on: !this.guide.on });
+      case "guide-resume":
+        return this.send({ type: "guide", on: true });
+      case "show":
+        return this.send({ type: "showSuggestion", elementId: t.dataset.el ?? "" });
       case "log":
         return this.send({ type: "openSettings", section: "log" });
       case "stop":

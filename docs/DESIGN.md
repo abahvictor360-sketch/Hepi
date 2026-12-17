@@ -401,6 +401,8 @@ Status is never shown by colour alone: every state also has an icon and a word (
 3. **Suggestions (Confirm mode):** Hepi proposes a trade with entry, stop-loss, take-profit and its reasoning. The user approves.
 4. **Demo auto-trading:** orders go through the **broker's API** (e.g. MetaTrader 5, OANDA), not screen clicks, and only on a **demo account** at first.
 
+**Gambling and crash games are out of scope.** Games like Aviator use certified random number generators: each round's result is independent and can't be predicted from past rounds, and "Aviator predictor" apps are scams. Hepi will not predict their outcomes or suggest bets or strategies. In Guide me it says this plainly and can point to spending and time limits.
+
 **Hard risk limits (cannot be turned off):**
 - Maximum position size
 - Maximum daily loss, after which Hepi stops for the day
@@ -458,7 +460,10 @@ hepi/
 | **M5: Forms** | Multi-page form filling, written answers, final review screen | ✅ Done |
 | **M6: Safety** | Control modes, always-confirm list, CAPTCHA/login/payment detection, activity log | ✅ Done |
 | **M7: Memory** | Saved answers, preferences, site notes | 🟡 Saved answers and writing preferences done; site notes not yet |
-| **M8: Polish** | Tests on sample forms, error handling, user guide | 🟡 Unit and end-to-end tests, axe checks and user guide done; iframe forms and live-API testing next |
+| **M8: Polish** | Tests on sample forms, error handling, user guide | 🟡 Unit and end-to-end tests, axe checks, user guide and embedded (iframe) forms done; live-API testing next |
+| **M9: Documents** | Upload CV, resume, cover letter, certificates; Hepi reads them and attaches them to upload fields | ✅ Done (PDF via Claude, .docx and .txt in the browser) |
+| **M10: Guide me** | Watch the page, explain it, predict what happens next, suggest what to do ("Show me" / "Do it") | ✅ Done (rate-limited, auto-pauses, advice only) |
+| **M11: Brand** | Logo and icon set (`brand/`) | ✅ Done |
 
 ### Phase 2: Hepi Desktop
 Always-on-top app, screen control, bridge to the extension.

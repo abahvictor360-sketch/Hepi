@@ -26,6 +26,17 @@ Get an API key at [console.anthropic.com](https://console.anthropic.com) → API
 5. Before a final submit, Hepi shows everything it filled in for review. Nothing is submitted until you press **Approve**.
 6. Press **Stop** or **Esc** at any time.
 
+### My documents
+In settings, under **My documents**, add your CV, resume, cover letter or certificates (PDF, Word .docx or .txt, up to 10 MB). Hepi reads their text to answer questions, and when a form has an upload field ("Upload your CV") it attaches the right document for you. Word and text files are read in your browser; a PDF is sent to Claude once to read its text. Your first CV or resume also fills **Your CV** in the profile if that's empty.
+
+### Guide me
+Press the **eye** button in the panel header. Hepi watches the page and tells you, in a few lines, what the page is, what's likely to happen next, and up to three things you could do. **Show me** highlights the element on the page; **Do it** starts that as a task (with the usual approvals). Hepi looks again when the page changes, at most every 30 seconds (change it in settings), and pauses itself after 20 updates if you're not using the page, to save cost. Turn it off with the eye button.
+
+Guide me only advises; it never clicks. It won't give financial advice, and on betting or crash games (such as Aviator) it will say plainly that the results are random and can't be predicted. It won't suggest bets or strategies.
+
+### Embedded forms
+Many job sites show their application form inside a frame from another company (an "applicant tracking system"). Hepi reads and fills those too, and clicks Next inside them. CAPTCHA and ad frames are skipped.
+
 ### Control modes
 | Mode | What Hepi does |
 |---|---|
@@ -71,7 +82,8 @@ src/
 
 ## Known limits (next steps)
 
-- Forms inside iframes (some job portals embed their form this way) aren't read yet; Hepi works in the top page only.
+- Frames inside frames (nested two levels or more) are read, but ones Chrome doesn't allow extensions into (for example `about:blank` frames written by script on some sites) may be missed.
+- Guide me screenshots the visible tab only while it's the active tab; otherwise it works from the page text.
 - Complex custom widgets (fancy date pickers, searchable dropdowns) may need a second try or your help.
 - If Chrome restarts the background worker in the middle of a task (rare), the task stops and you can start it again.
 - Not tested yet against a live Claude API key in this repository's test suite (the e2e test uses a scripted fake).

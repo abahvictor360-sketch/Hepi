@@ -42,11 +42,16 @@ export function checkAction(
   if (!el) return { decision: "block", reason: `No element with id ${"id" in action ? action.id : "?"} on the current page. Use the latest snapshot.` };
   if (el.disabled) return { decision: "block", reason: `"${el.label}" is disabled on the page.` };
 
-  if (el.sensitive) {
+  if (el.sensitive && action.type !== "attach") {
     return {
       decision: "block",
       reason: `"${el.label}" is a password or payment field. Hepi never fills these. Use hand_over so the user can do it.`,
     };
+  }
+
+  if (action.type === "attach") {
+    if (el.kind !== "file") return { decision: "block", reason: `"${el.label}" is not a file upload field.` };
+    return { decision: "allow" }; // the user saved this document in Hepi for exactly this
   }
 
   if (action.type === "fill" || action.type === "select") {

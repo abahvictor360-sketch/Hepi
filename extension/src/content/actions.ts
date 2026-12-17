@@ -33,6 +33,19 @@ function normalise(s: string) {
   return s.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+/** Check a file against an <input accept="..."> list such as ".pdf,.docx,application/pdf,image/*". */
+export function acceptsFile(accept: string, name: string, mime: string): boolean {
+  if (!accept.trim()) return true;
+  const lower = name.toLowerCase();
+  return accept.split(",").some((raw) => {
+    const a = raw.trim().toLowerCase();
+    if (!a) return false;
+    if (a.startsWith(".")) return lower.endsWith(a);
+    if (a.endsWith("/*")) return mime.toLowerCase().startsWith(a.slice(0, -1));
+    return mime.toLowerCase() === a;
+  });
+}
+
 export function chooseOption(options: { text: string; value: string }[], wanted: string): number {
   const w = normalise(wanted);
   let i = options.findIndex((o) => normalise(o.text) === w || normalise(o.value) === w);
@@ -142,6 +155,24 @@ export async function performAction(action: PageAction, hooks: ActionHooks = noH
       return isChecked() === action.checked
         ? { ok: true, message: `${action.checked ? "Checked" : "Unchecked"} "${label}"` }
         : { ok: false, message: `Could not change "${label}"` };
+    }
+
+    case "attach": {
+      hooks.highlight(el, `Attaching ${action.name}…`);
+      await hooks.pace(300);
+      if (!(el instanceof HTMLInputElement) || el.type !== "file") return { ok: false, message: `"${label}" is not a file upload field.` };
+      if (!acceptsFile(el.accept, action.name, action.mime)) {
+        return { ok: false, message: `"${label}" only accepts ${el.accept}, and ${action.name} is ${action.mime || "another type"}.` };
+      }
+      const bytes = Uint8Array.from(atob(action.data), (c) => c.charCodeAt(0));
+      const file = new File([bytes], action.name, { type: action.mime, lastModified: Date.now() });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      el.files = dt.files;
+      fire(el, "input");
+      fire(el, "change");
+      const ok = el.files?.[0]?.name === action.name;
+      return ok ? { ok: true, message: `Attached ${action.name} to "${label}"` } : { ok: false, message: `The page did not accept the file in "${label}".` };
     }
 
     case "click": {

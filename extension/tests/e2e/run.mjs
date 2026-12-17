@@ -75,6 +75,22 @@ try {
   // Close the welcome/options tab opened on install.
   for (const p of context.pages()) if (p.url().startsWith("chrome-extension://")) await p.close();
 
+  // Upload a CV in settings ("My documents").
+  const optionsUrl = `chrome-extension://${new URL(sw.url()).host}/options.html`;
+  {
+    const opts = await context.newPage();
+    await opts.goto(optionsUrl);
+    await opts.locator("#docKind").selectOption("cv");
+    await opts.locator("#docFile").setInputFiles(path.join(fixtures, "cv.txt"));
+    await opts.locator("#docStatus", { hasText: "Added cv.txt" }).waitFor();
+    await opts.locator("#docList li", { hasText: "cv.txt" }).waitFor();
+    const docs = await sw.evaluate(() => chrome.storage.local.get("documents"));
+    assert.equal(docs.documents.length, 1);
+    assert.match(docs.documents[0].text, /JavaScript tools/);
+    await opts.close();
+    step("CV uploaded in settings and its text read");
+  }
+
   const page = await context.newPage();
   await page.goto(`${site.url}/job/page1.html`);
   const bubble = page.locator("#hepi-root .bubble");
@@ -103,11 +119,6 @@ try {
   await panel.locator("button", { hasText: "Answer" }).click();
   step("answered Hepi's question");
 
-  // Upload request: skip it.
-  await panel.locator("text=Please attach: your CV (PDF)").waitFor({ timeout: 10000 });
-  await page.screenshot({ path: `${shots}/3-upload.png` });
-  await panel.locator(".card button", { hasText: "Skip" }).click();
-  step("skipped the CV upload");
 
   // Page 3: approval to tick the terms box.
   await panel.locator(".card", { hasText: "Agree to" }).waitFor({ timeout: 20000 });
@@ -117,7 +128,8 @@ try {
   assert.equal(q2.get("relocate"), "yes");
   assert.equal(q2.get("salary"), "₦450,000 per month");
   assert.match(q2.get("why") ?? "", /JavaScript/);
-  step("page 2 filled, including an AI-written answer");
+  assert.equal(q2.get("cv"), "cv.txt", "saved CV attached to the upload field");
+  step("page 2 filled, CV attached from My documents, AI-written answer included");
   await panel.locator("button", { hasText: "Approve" }).click();
   step("approved ticking the terms box");
 
@@ -136,6 +148,19 @@ try {
   await panel.locator(".msg.hepi", { hasText: "Your application was submitted" }).waitFor({ timeout: 10000 });
   await page.screenshot({ path: `${shots}/5-done.png` });
   step("submitted after approval and Hepi finished");
+
+  // Guide me: watch the page and suggest what to do.
+  await panel.locator("button.guide-btn").click();
+  await panel.locator(".guide", { hasText: "Your application was received" }).waitFor({ timeout: 15000 });
+  await panel.locator(".guide .sugg", { hasText: "confirmation" }).waitFor();
+  assert.equal(await panel.locator("button.guide-btn").getAttribute("aria-pressed"), "true");
+  const guideReq = claude.requests.find((r) => r.body.output_config?.format);
+  assert.ok(guideReq, "guide request sent");
+  assert.match(JSON.stringify(guideReq.body.messages), /Application received/);
+  await page.screenshot({ path: `${shots}/5b-guide.png` });
+  await panel.locator("button.guide-btn").click();
+  await panel.locator(".guide").waitFor({ state: "detached" });
+  step("Guide me summarised the page and suggested next steps, then turned off");
 
   // Saved answer + log stored locally.
   const stored = await sw.evaluate(() => chrome.storage.local.get(["savedAnswers", "log"]));
@@ -178,9 +203,35 @@ try {
   }
   step("no axe accessibility violations in the panel (light and dark)");
 
+  // A form embedded from another site (cross-origin iframe).
+  {
+    const embedPage = await context.newPage();
+    const frameSrc = `${site.url.replace("127.0.0.1", "localhost")}/job/page1.html`;
+    await embedPage.goto(`${site.url}/embed.html?src=${encodeURIComponent(frameSrc)}`);
+    const eb = embedPage.locator("#hepi-root .bubble");
+    await eb.waitFor();
+    await embedPage.frameLocator("#apply").locator("#name").waitFor();
+    await embedPage.waitForTimeout(500); // let the frame's Hepi script connect
+    await eb.click();
+    const ep = embedPage.locator("#hepi-root .panel");
+    await ep.locator("button", { hasText: "Fill this form" }).click();
+    const frame = () => embedPage.frames().find((f) => f.url().startsWith("http://localhost"));
+    const deadline = Date.now() + 20000;
+    while (!frame()?.url().includes("page2.html") && Date.now() < deadline) await embedPage.waitForTimeout(200);
+    const fu = new URL(frame().url());
+    assert.equal(fu.pathname, "/job/page2.html", "embedded form moved to step 2");
+    assert.equal(fu.searchParams.get("name"), "Ada Obi");
+    assert.equal(fu.searchParams.get("country"), "Nigeria");
+    assert.equal(new URL(embedPage.url()).pathname, "/embed.html", "outer page stays put");
+    await embedPage.screenshot({ path: `${shots}/8-embedded.png` });
+    await ep.locator("button", { hasText: "Stop" }).first().click();
+    await embedPage.close();
+    step("filled a form embedded from another site and clicked Next inside it");
+  }
+
   // Settings page renders and passes axe too.
   const opts = await context.newPage();
-  await opts.goto(`chrome-extension://${new URL(sw.url()).host}/options.html`);
+  await opts.goto(optionsUrl);
   await opts.locator("#fullName").waitFor();
   assert.equal(await opts.locator("#fullName").inputValue(), "Ada Obi");
   await opts.addScriptTag({ path: axePath });

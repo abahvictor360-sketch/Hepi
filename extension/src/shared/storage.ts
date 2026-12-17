@@ -6,6 +6,7 @@ import {
   type Profile,
   type SavedAnswer,
   type Settings,
+  type StoredDocument,
 } from "./types";
 
 const LOG_LIMIT = 500;
@@ -47,6 +48,15 @@ export async function setSavedAnswers(list: SavedAnswer[]): Promise<void> {
   await chrome.storage.local.set({ savedAnswers: list });
 }
 
+export async function getDocuments(): Promise<StoredDocument[]> {
+  const { documents } = await chrome.storage.local.get("documents");
+  return (documents as StoredDocument[] | undefined) ?? [];
+}
+
+export async function setDocuments(documents: StoredDocument[]): Promise<void> {
+  await chrome.storage.local.set({ documents });
+}
+
 export async function getLog(): Promise<LogEntry[]> {
   const { log } = await chrome.storage.local.get("log");
   return (log as LogEntry[] | undefined) ?? [];
@@ -72,6 +82,8 @@ export async function exportAll(): Promise<string> {
   const data = await chrome.storage.local.get(null);
   // Never include the API key in an export.
   if (data.settings) data.settings = { ...data.settings, apiKey: "" };
+  // Keep the export small: list documents without their file bytes.
+  if (Array.isArray(data.documents)) data.documents = data.documents.map((d: StoredDocument) => ({ ...d, data: "" }));
   return JSON.stringify(data, null, 2);
 }
 

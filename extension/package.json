@@ -11,7 +11,8 @@
     "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.22.0"
+    "@anthropic-ai/sdk": "^1.22.0",
+    "fflate": "^0.8.4"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.10",

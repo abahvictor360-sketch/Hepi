@@ -5,10 +5,10 @@ import http from "node:http";
 const requests = [];
 
 function elementsOf(pageText) {
-  // Lines look like:  [e12] text "Full name" required value="…"
+  // Lines look like:  [e12] text "Full name" required value="…"   (or [f3:e12] inside an embedded frame)
   const out = [];
   for (const line of pageText.split("\n")) {
-    const m = line.match(/^\s+\[(e\d+)\] (\w+) "([^"]*)"/);
+    const m = line.match(/^\s+\[((?:f\d+:)?e\d+)\] (\w+) "([^"]*)"/);
     if (m) out.push({ id: m[1], kind: m[2], label: m[3], line });
   }
   return out;
@@ -42,7 +42,24 @@ function toolResultFor(messages, toolName) {
 let n = 0;
 const use = (name, input) => ({ type: "tool_use", id: `toolu_${++n}`, name, input });
 
+// "Guide me" requests ask for JSON output; answer with a summary and suggestions.
+function guide(body) {
+  const text = body.messages[0].content.find((b) => b.type === "text")?.text ?? "";
+  const els = elementsOf(text);
+  const next = els.find((e) => e.kind === "button");
+  const json = {
+    summary: /Application received/.test(text) ? "Your application was received. There's nothing more to fill in here." : "This is a job application form.",
+    prediction: "You'll probably get a confirmation email soon.",
+    suggestions: [
+      { text: "Check your email for a confirmation.", element_id: "", goal: "" },
+      ...(next ? [{ text: `Press "${next.label}" when you're ready.`, element_id: next.id, goal: "" }] : []),
+    ],
+  };
+  return { content: [{ type: "text", text: JSON.stringify(json) }], stop_reason: "end_turn" };
+}
+
 function decide(body) {
+  if (body.output_config?.format?.type === "json_schema") return guide(body);
   const messages = body.messages;
   const page = lastPage(messages);
   const els = elementsOf(page);
@@ -74,7 +91,11 @@ function decide(body) {
     if (salary === null) {
       return { content: [use("ask_user", { question: "What is your expected salary?" })], stop_reason: "tool_use" };
     }
-    if (toolResultFor(messages, "request_upload") === null) {
+    const doc = profile.match(/<document id="(doc_\w+)" kind="CV"/)?.[1];
+    if (doc && toolResultFor(messages, "attach_document") === null) {
+      return { content: [use("attach_document", { element_id: find("Upload your CV").id, document_id: doc })], stop_reason: "tool_use" };
+    }
+    if (!doc && toolResultFor(messages, "request_upload") === null) {
       return { content: [use("request_upload", { element_id: find("Upload your CV").id, what: "your CV (PDF)" })], stop_reason: "tool_use" };
     }
     return {

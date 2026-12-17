@@ -1,18 +1,18 @@
-// Renders the Hepi icon (teal circle with "H") to PNGs using the pre-installed Chromium.
+// Renders the Hepi logo mark (brand/*.svg) to the extension's PNG icons using the pre-installed Chromium.
+import { readFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright"); // pre-installed globally
-import { mkdirSync } from "node:fs";
+
+const brand = new URL("../../brand/", import.meta.url).pathname;
 const out = new URL("../public/icons/", import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage();
 for (const size of [16, 32, 48, 128]) {
+  // The focus dot turns into noise at 16px, so the smallest icon uses the plain mark.
+  const svg = readFileSync(`${brand}${size <= 16 ? "hepi-mark-small.svg" : "hepi-mark.svg"}`, "utf8");
   await page.setViewportSize({ width: size, height: size });
-  await page.setContent(`<html><body style="margin:0;background:transparent">
-    <svg width="${size}" height="${size}" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="64" cy="64" r="62" fill="#0F766E"/>
-      <path d="M42 34v60M86 34v60M42 64h44" stroke="#fff" stroke-width="14" stroke-linecap="round"/>
-    </svg></body></html>`);
+  await page.setContent(`<html><body style="margin:0;background:transparent"><div style="width:${size}px;height:${size}px">${svg}</div></body></html>`);
   await page.screenshot({ path: `${out}${size}.png`, omitBackground: true });
 }
 await browser.close();

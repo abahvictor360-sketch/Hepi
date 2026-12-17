@@ -29,7 +29,7 @@ body {
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 16px; top: 16px; background: var(--bg); padding: 8px; z-index: 2; }
 .top { display: flex; gap: 14px; align-items: center; padding: 24px 32px; border-bottom: 1px solid var(--border); }
-.logo { width: 40px; height: 40px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-weight: 700; font-size: 20px; }
+.logo { width: 40px; height: 40px; }
 h1 { margin: 0; font-size: 22px; color: var(--strong); }
 h2 { margin: 0 0 4px; font-size: 19px; color: var(--strong); }
 h3 { font-size: 15px; color: var(--strong); margin: 0 0 6px; }
@@ -47,7 +47,7 @@ section { padding: 8px 0 32px; border-bottom: 1px solid var(--border); margin-bo
 section:last-child { border-bottom: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; min-width: 0; }
 fieldset.field { border: 0; padding: 0; }
-legend, label { font-weight: 600; color: var(--strong); font-size: 14px; }
+legend, label, .label-like { font-weight: 600; color: var(--strong); font-size: 14px; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .grid .wide { grid-column: 1 / -1; }
 @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
@@ -82,7 +82,9 @@ a { color: var(--primary); }
 .list li { display: grid; grid-template-columns: 1fr auto; gap: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 .list .q { font-weight: 600; color: var(--strong); }
 .list .a { color: var(--text); white-space: pre-wrap; }
-.list:empty::before { content: "No saved answers yet."; color: var(--muted); }
+.list:empty::before { content: attr(data-empty); color: var(--muted); }
+.list .doc-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: start; }
+.list .meta { color: var(--muted); font-size: 13px; }
 .log { font-size: 13px; padding-left: 0; list-style: none; max-height: 480px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; margin-top: 12px; }
 .log li { padding: 6px 12px; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 150px 70px 1fr; gap: 8px; }
 .log li:last-child { border-bottom: 0; }

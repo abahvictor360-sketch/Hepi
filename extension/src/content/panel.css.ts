@@ -21,6 +21,7 @@ export const PANEL_CSS = /* css */ `
   --hepi-muted: #475569;
   --hepi-border: #E2E8F0;
   --hepi-ring: #0F766E;
+  --hepi-dot: #5EEAD4;
   --hepi-shadow: 0 10px 30px rgba(15, 23, 42, 0.18), 0 1px 3px rgba(15, 23, 42, 0.12);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 14px;
@@ -49,6 +50,7 @@ export const PANEL_CSS = /* css */ `
     --hepi-muted: #94A3B8;
     --hepi-border: #1E293B;
     --hepi-ring: #2DD4BF;
+    --hepi-dot: #0B1220;
     --hepi-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
   }
 }
@@ -77,6 +79,9 @@ export const PANEL_CSS = /* css */ `
 }
 .bubble:active { cursor: grabbing; }
 .bubble.pressed { scale: 0.94; }
+.bubble > svg { width: 48px; height: 48px; }
+.bubble .dot, .logo .dot { fill: var(--hepi-dot); }
+.logo svg { width: 24px; height: 24px; }
 .bubble .badge {
   position: absolute; top: -2px; right: -2px;
   width: 14px; height: 14px; border-radius: 50%;
@@ -85,6 +90,21 @@ export const PANEL_CSS = /* css */ `
   display: none;
 }
 .bubble.attention .badge { display: block; }
+.bubble.info:not(.attention) .badge { display: block; background: var(--hepi-dot); border-color: var(--hepi-primary); }
+.icon-btn.on { background: var(--hepi-primary-soft); color: var(--hepi-primary); }
+
+.guide { border: 1px solid var(--hepi-border); background: var(--hepi-surface); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.guide-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+.guide-head .eyebrow { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--hepi-primary); }
+.guide-head .eyebrow svg { width: 14px; height: 14px; }
+.guide .muted { color: var(--hepi-muted); }
+.guide p { margin: 0; font-size: 13px; color: var(--hepi-strong); }
+.guide .g-pred { color: var(--hepi-text); }
+.suggs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sugg { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--hepi-bg-solid); border: 1px solid var(--hepi-border); font-size: 13px; color: var(--hepi-strong); }
+.sugg .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.sugg .row:empty { display: none; }
+.guide .row { display: flex; gap: 8px; }
 .bubble.working::after {
   content: ""; position: absolute; inset: -4px; border-radius: 50%;
   border: 2px solid var(--hepi-primary); opacity: 0.5;

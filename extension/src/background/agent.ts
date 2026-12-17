@@ -2,10 +2,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { snapshotToText } from "../shared/format";
 import { checkAction } from "../shared/safety";
-import { appendLog, getProfile, getSavedAnswers, getSettings, saveAnswer } from "../shared/storage";
+import { appendLog, getDocuments, getProfile, getSavedAnswers, getSettings, saveAnswer } from "../shared/storage";
 import type { ControlMode, FilledField, NeedsYou, PageAction, PageSnapshot, StepItem, TaskView } from "../shared/types";
 import { SYSTEM_PROMPT, TOOLS, costOf, makeClient, profileText, supportsFallbacks } from "./ai";
-import { PageGone, page, waitForTab } from "./tabs";
+import { PageGone, page, splitId, waitForTab } from "./tabs";
 
 const MAX_TURNS = 40;
 
@@ -29,6 +29,7 @@ export class Task {
   private stepSeq = 0;
   private handedOverUrls = new Set<string>();
   private host = "";
+  private navFrame: number | null = null; // an embedded frame that is loading a new page
 
   constructor(
     readonly tabId: number,
@@ -83,7 +84,7 @@ export class Task {
     try {
       if (!settings.apiKey) throw new Error("Add your Claude API key in Hepi settings first.");
       const client = makeClient(settings);
-      const [profile, answers] = await Promise.all([getProfile(), getSavedAnswers()]);
+      const [profile, answers, documents] = await Promise.all([getProfile(), getSavedAnswers(), getDocuments()]);
 
       await this.log("task", `Started: ${this.view.goal}`);
       let snap = await this.observe();
@@ -94,7 +95,7 @@ export class Task {
           {
             type: "text",
             text:
-              `${profileText(profile, answers)}\n` +
+              `${profileText(profile, answers, documents)}\n` +
               `Control mode: ${this.getMode()}.\n` +
               `<page>\n${snapshotToText(snap)}\n</page>\n\n` +
               `My request: ${this.view.goal}`,
@@ -189,6 +190,15 @@ export class Task {
     // Let the page settle (single-page apps update after a click).
     await sleep(afterNavigation ? 600 : 300, this.abort.signal);
     let snap: PageSnapshot;
+    if (this.navFrame !== null) {
+      // A form inside an embedded frame moved to its next page: wait for that frame to come back.
+      const frameId = this.navFrame;
+      this.navFrame = null;
+      await waitForTab(this.tabId, 15_000, this.abort.signal, frameId).catch((e) => {
+        if (this.abort.signal.aborted) throw e;
+      });
+      await sleep(300, this.abort.signal);
+    }
     try {
       await waitForTab(this.tabId, 20_000, this.abort.signal);
       snap = await page.snapshot(this.tabId);
@@ -198,7 +208,8 @@ export class Task {
       await sleep(400, this.abort.signal);
       snap = await page.snapshot(this.tabId);
     }
-    const urlChanged = this.snapshot?.url !== snap.url;
+    const pageKey = (x: PageSnapshot | null) => (x ? [x.url, ...(x.frames ?? []).map((f) => f.url)].join(" ") : "");
+    const urlChanged = pageKey(this.snapshot) !== pageKey(snap);
     if (urlChanged || this.view.pageCount === 0) this.update({ pageCount: this.view.pageCount + 1 });
     this.snapshot = snap;
     try {
@@ -288,6 +299,8 @@ export class Task {
           res = await page.act(this.tabId, action);
         } catch (e) {
           if (e instanceof PageGone && action.type === "click") {
+            const { frameId } = splitId(elId);
+            if (frameId !== 0) this.navFrame = frameId;
             // The click loaded a new page: that's success.
             this.setStep(step, "done", "Opened the next page");
             await this.log("action", `Clicked "${label}" and the page changed`);
@@ -321,6 +334,28 @@ export class Task {
         if (answer.remember) await saveAnswer(question, text);
         await this.log("user", `Answered: ${question}`);
         return { result: ok(use, text) };
+      }
+
+      case "attach_document": {
+        const docId = String(input.document_id ?? "");
+        const doc = (await getDocuments()).find((d) => d.id === docId);
+        const step = this.addStep(`Attach ${doc?.name ?? "document"}`, label);
+        if (!doc) {
+          this.setStep(step, "failed", "Document not found");
+          return { result: err(use, `No saved document with id ${docId}. Use request_upload instead.`) };
+        }
+        const action: PageAction = { type: "attach", id: elId, name: doc.name, mime: doc.mime, data: doc.data };
+        const verdict = checkAction(action, el, this.getMode(), this.host);
+        if (verdict.decision !== "allow") {
+          this.setStep(step, "skipped", verdict.decision === "block" ? verdict.reason : "Needs approval");
+          return { result: err(use, verdict.decision === "block" ? verdict.reason : "Not allowed.") };
+        }
+        this.update({ thinking: `Attaching ${doc.name}` });
+        const res = await page.act(this.tabId, action);
+        this.setStep(step, res.ok ? "done" : "failed", res.ok ? doc.name : res.message);
+        await this.log("action", res.message);
+        if (res.ok) this.recordFill(label, `📎 ${doc.name}`, false);
+        return { result: res.ok ? ok(use, res.message) : err(use, res.message), acted: true };
       }
 
       case "request_upload": {

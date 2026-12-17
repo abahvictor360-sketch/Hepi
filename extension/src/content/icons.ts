@@ -18,3 +18,9 @@ export const ICONS = {
   eye: svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>'),
 };
+
+/** The Hepi logo mark: an H with a smiling crossbar, plus a focus dot. Colours follow the panel theme. */
+export const MARK = `<svg viewBox="0 0 128 128" aria-hidden="true" focusable="false">
+  <path d="M42 34v60M81 34v60" stroke="currentColor" stroke-width="13" stroke-linecap="round" fill="none"/>
+  <path d="M42 59q19.5 25 39 0" stroke="currentColor" stroke-width="13" stroke-linecap="round" fill="none"/>
+  <circle class="dot" cx="100" cy="30" r="8"/></svg>`;

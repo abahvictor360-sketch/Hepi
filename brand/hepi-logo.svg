@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 128" role="img" aria-label="Hepi">
+  <title>Hepi</title>
+  <g>  <circle cx="64" cy="64" r="62" fill="#0F766E"/>
+  <path d="M42 34v60M81 34v60" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" fill="none"/>
+  <path d="M42 59q19.5 25 39 0" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" fill="none"/>
+  <circle cx="100" cy="30" r="8" fill="#5EEAD4"/></g>
+  <text x="148" y="90" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif" font-size="76" font-weight="700" letter-spacing="-2" fill="#0F172A">hepi</text>
+</svg>

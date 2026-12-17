@@ -8,8 +8,15 @@ export function snapshotToText(s: PageSnapshot): string {
   if (s.headings.length) lines.push(`Headings: ${s.headings.join(" | ")}`);
   if (s.blockers.length) lines.push(`Blockers detected: ${s.blockers.join(", ")}`);
   if (s.errors.length) lines.push(`Visible errors:\n${s.errors.map((e) => `  - ${e}`).join("\n")}`);
+  if (s.frames?.length) lines.push(`Embedded frames: ${s.frames.map((f) => `${f.id} (${f.title || f.url})`).join(", ")}`);
   lines.push("Interactive elements:");
+  let frame = "";
   for (const e of s.elements) {
+    const here = e.frameUrl ?? "";
+    if (here !== frame) {
+      frame = here;
+      lines.push(here ? `  -- inside embedded frame ${e.id.split(":")[0]} (${here.slice(0, 120)}) --` : "  -- main page --");
+    }
     const parts = [`[${e.id}] ${e.kind}`, `"${e.label}"`];
     if (e.group) parts.push(`group="${e.group}"`);
     if (e.required) parts.push("required");

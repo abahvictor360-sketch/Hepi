@@ -1,5 +1,6 @@
-// Keeps track of the connection to each tab's content script and lets the brain ask it to do things.
-import type { PageAction, ToContent } from "../shared/types";
+// Keeps track of the content script in every frame of every tab, and lets the brain read and act on them.
+// Elements inside an embedded frame get ids like "f3:e12" (frame 3, element e12). The top frame uses plain ids.
+import type { ActionResult, PageAction, PageSnapshot, ToContent } from "../shared/types";
 
 interface Pending {
   resolve: (v: unknown) => void;
@@ -15,26 +16,33 @@ export class PageGone extends Error {
 
 interface Conn {
   port: chrome.runtime.Port;
+  frameId: number;
+  url: string;
   pending: Map<string, Pending>;
 }
 
-const conns = new Map<number, Conn>();
-const waiters = new Map<number, ((c: Conn) => void)[]>();
+const conns = new Map<number, Map<number, Conn>>(); // tabId -> frameId -> conn
+const waiters = new Map<string, (() => void)[]>(); // "tab:frame" -> callbacks
 
-export function attach(tabId: number, port: chrome.runtime.Port) {
-  const old = conns.get(tabId);
+const key = (tabId: number, frameId: number) => `${tabId}:${frameId}`;
+
+export function attach(tabId: number, frameId: number, port: chrome.runtime.Port, url: string) {
+  let frames = conns.get(tabId);
+  if (!frames) conns.set(tabId, (frames = new Map()));
+  const old = frames.get(frameId);
   if (old && old.port !== port) failAll(old);
-  const conn: Conn = { port, pending: new Map() };
-  conns.set(tabId, conn);
-  for (const w of waiters.get(tabId) ?? []) w(conn);
-  waiters.delete(tabId);
+  frames.set(frameId, { port, frameId, url, pending: new Map() });
+  for (const w of waiters.get(key(tabId, frameId)) ?? []) w();
+  waiters.delete(key(tabId, frameId));
 }
 
-export function detach(tabId: number, port: chrome.runtime.Port) {
-  const c = conns.get(tabId);
+export function detach(tabId: number, frameId: number, port: chrome.runtime.Port) {
+  const frames = conns.get(tabId);
+  const c = frames?.get(frameId);
   if (c && c.port === port) {
     failAll(c);
-    conns.delete(tabId);
+    frames!.delete(frameId);
+    if (!frames!.size) conns.delete(tabId);
   }
 }
 
@@ -46,8 +54,8 @@ function failAll(c: Conn) {
   c.pending.clear();
 }
 
-export function resolveResponse(tabId: number, requestId: string, payload: unknown) {
-  const c = conns.get(tabId);
+export function resolveResponse(tabId: number, frameId: number, requestId: string, payload: unknown) {
+  const c = conns.get(tabId)?.get(frameId);
   const p = c?.pending.get(requestId);
   if (!p || !c) return;
   clearTimeout(p.timer);
@@ -55,21 +63,22 @@ export function resolveResponse(tabId: number, requestId: string, payload: unkno
   p.resolve(payload);
 }
 
-export function post(tabId: number, msg: ToContent) {
+/** Send to the top frame (where the panel lives). */
+export function post(tabId: number, msg: ToContent, frameId = 0) {
   try {
-    conns.get(tabId)?.port.postMessage(msg);
+    conns.get(tabId)?.get(frameId)?.port.postMessage(msg);
   } catch {
     /* tab gone */
   }
 }
 
-export function isConnected(tabId: number) {
-  return conns.has(tabId);
+export function isConnected(tabId: number, frameId = 0) {
+  return Boolean(conns.get(tabId)?.has(frameId));
 }
 
-/** Wait until the tab's content script is connected (e.g. after a page load). */
-export function waitForTab(tabId: number, timeoutMs = 20_000, signal?: AbortSignal): Promise<void> {
-  if (conns.has(tabId)) return Promise.resolve();
+/** Wait until a frame's content script is connected (e.g. after a page load). */
+export function waitForTab(tabId: number, timeoutMs = 20_000, signal?: AbortSignal, frameId = 0): Promise<void> {
+  if (isConnected(tabId, frameId)) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("The page took too long to load.")), timeoutMs);
     const onAbort = () => {
@@ -77,18 +86,19 @@ export function waitForTab(tabId: number, timeoutMs = 20_000, signal?: AbortSign
       reject(new DOMException("Stopped", "AbortError"));
     };
     signal?.addEventListener("abort", onAbort, { once: true });
-    const list = waiters.get(tabId) ?? [];
+    const k = key(tabId, frameId);
+    const list = waiters.get(k) ?? [];
     list.push(() => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       resolve();
     });
-    waiters.set(tabId, list);
+    waiters.set(k, list);
   });
 }
 
-function request<T>(tabId: number, msg: { op: "snapshot" } | { op: "act"; action: PageAction }, timeoutMs = 30_000): Promise<T> {
-  const c = conns.get(tabId);
+function request<T>(tabId: number, frameId: number, msg: { op: "snapshot" } | { op: "act"; action: PageAction }, timeoutMs = 30_000): Promise<T> {
+  const c = conns.get(tabId)?.get(frameId);
   if (!c) return Promise.reject(new PageGone());
   const requestId = crypto.randomUUID();
   return new Promise<T>((resolve, reject) => {
@@ -107,7 +117,87 @@ function request<T>(tabId: number, msg: { op: "snapshot" } | { op: "act"; action
   });
 }
 
-export const page = {
-  snapshot: (tabId: number) => request<import("../shared/types").PageSnapshot>(tabId, { op: "snapshot" }),
-  act: (tabId: number, action: PageAction) => request<import("../shared/types").ActionResult>(tabId, { op: "act", action }),
-};
+// ---------- Frame ids ----------
+
+export function splitId(id: string): { frameId: number; local: string } {
+  const m = /^f(\d+):(.+)$/.exec(id);
+  return m ? { frameId: Number(m[1]), local: m[2] } : { frameId: 0, local: id };
+}
+
+export function joinId(frameId: number, local: string) {
+  return frameId === 0 ? local : `f${frameId}:${local}`;
+}
+
+const CAPTCHA_FRAME = /(recaptcha|hcaptcha|challenges\.cloudflare|turnstile|arkoselabs|funcaptcha)/i;
+const AD_FRAME = /(doubleclick|googlesyndication|adservice|amazon-adsystem|adnxs|taboola|outbrain|criteo|facebook\.com\/plugins|platform\.twitter|disqus|youtube\.com\/embed|player\.vimeo)/i;
+
+/** Is an embedded frame worth showing to the AI? Forms yes; ads, captchas and tiny widgets no. */
+export function frameIsUseful(s: PageSnapshot): boolean {
+  if (CAPTCHA_FRAME.test(s.url) || AD_FRAME.test(s.url)) return false;
+  const vp = s.viewport;
+  if (vp && (vp.width < 120 || vp.height < 60)) return false;
+  const fields = s.elements.filter((e) => !["button", "link", "other"].includes(e.kind)).length;
+  if (fields > 0) return true;
+  return Boolean(vp && vp.width >= 300 && vp.height >= 200 && s.elements.length >= 3);
+}
+
+/** Merge the top page and its useful embedded frames into one snapshot. */
+export function mergeSnapshots(top: PageSnapshot, frames: { frameId: number; snap: PageSnapshot }[]): PageSnapshot {
+  const merged: PageSnapshot = {
+    ...top,
+    headings: [...top.headings],
+    elements: [...top.elements],
+    errors: [...top.errors],
+    blockers: [...top.blockers],
+    frames: [],
+  };
+  let budget = 6000;
+  for (const { frameId, snap } of frames) {
+    if (!frameIsUseful(snap)) continue;
+    merged.frames!.push({ id: `f${frameId}`, url: snap.url, title: snap.title });
+    merged.headings.push(...snap.headings);
+    for (const e of snap.elements) merged.elements.push({ ...e, id: joinId(frameId, e.id), frameUrl: snap.url });
+    merged.errors.push(...snap.errors);
+    for (const b of snap.blockers) if (!merged.blockers.includes(b)) merged.blockers.push(b);
+    if (snap.text && budget > 0) {
+      const t = snap.text.slice(0, budget);
+      merged.text += `\n\n[Embedded frame f${frameId}: ${snap.title || snap.url}]\n${t}`;
+      budget -= t.length;
+    }
+  }
+  return merged;
+}
+
+async function snapshotAll(tabId: number): Promise<PageSnapshot> {
+  const frames = conns.get(tabId);
+  if (!frames?.has(0)) throw new PageGone();
+  const top = request<PageSnapshot>(tabId, 0, { op: "snapshot" });
+  const subs = Array.from(frames.keys())
+    .filter((f) => f !== 0)
+    .map((frameId) =>
+      request<PageSnapshot>(tabId, frameId, { op: "snapshot" }, 5_000).then(
+        (snap) => ({ frameId, snap }),
+        () => null, // a frame that is reloading or slow is skipped this time
+      ),
+    );
+  const [topSnap, ...rest] = await Promise.all([top, ...subs]);
+  return mergeSnapshots(topSnap as PageSnapshot, rest.filter(Boolean) as { frameId: number; snap: PageSnapshot }[]);
+}
+
+function act(tabId: number, action: PageAction): Promise<ActionResult> {
+  if ("id" in action) {
+    const { frameId, local } = splitId(action.id);
+    return request<ActionResult>(tabId, frameId, { op: "act", action: { ...action, id: local } as PageAction });
+  }
+  if (action.type === "clearHighlight") {
+    // Clear in every frame.
+    const frames = Array.from(conns.get(tabId)?.keys() ?? []);
+    return Promise.all(frames.map((f) => request<ActionResult>(tabId, f, { op: "act", action }).catch(() => null))).then(() => ({
+      ok: true,
+      message: "cleared",
+    }));
+  }
+  return request<ActionResult>(tabId, 0, { op: "act", action });
+}
+
+export const page = { snapshot: snapshotAll, act };

@@ -1,10 +1,13 @@
-// Background service worker: one Task per tab, wired to that tab's content script.
+// Background service worker: one Task and one Guide per tab, wired to that tab's frames.
 import { getSettings, saveSettings } from "../shared/storage";
-import { IDLE_VIEW, type ControlMode, type TaskView, type ToBackground } from "../shared/types";
+import { GUIDE_OFF, IDLE_VIEW, type ControlMode, type TaskView, type ToBackground } from "../shared/types";
 import { Task } from "./agent";
-import { attach, detach, post, resolveResponse } from "./tabs";
+import { Guide } from "./guide";
+import { attach, detach, page, post, resolveResponse } from "./tabs";
 
 const tasks = new Map<number, Task>();
+const guides = new Map<number, Guide>();
+const connectedTabs = new Set<number>();
 let mode: ControlMode = "confirm";
 let hasApiKey = false;
 
@@ -16,38 +19,58 @@ async function refreshSettings() {
 const ready = refreshSettings();
 
 chrome.storage.onChanged.addListener((changes) => {
-  if (changes.settings) {
-    void refreshSettings().then(() => {
-      for (const tabId of connectedTabs) pushView(tabId);
-    });
-  }
+  if (changes.settings) void refreshSettings().then(() => connectedTabs.forEach(pushView));
 });
-
-const connectedTabs = new Set<number>();
 
 function pushView(tabId: number) {
   const view: TaskView = tasks.get(tabId)?.view ?? IDLE_VIEW;
-  post(tabId, { type: "view", view: structuredClone(view), mode, hasApiKey });
+  const guide = guides.get(tabId)?.view ?? GUIDE_OFF;
+  post(tabId, { type: "view", view: structuredClone(view), mode, hasApiKey, guide: structuredClone(guide) });
+}
+
+function guideFor(tabId: number) {
+  let g = guides.get(tabId);
+  if (!g) {
+    g = new Guide(tabId, () => pushView(tabId), () => Boolean(tasks.get(tabId)?.active));
+    guides.set(tabId, g);
+  }
+  return g;
 }
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "hepi") return;
   const tabId = port.sender?.tab?.id;
+  const frameId = port.sender?.frameId ?? 0;
   if (tabId === undefined) return;
 
-  attach(tabId, port);
-  connectedTabs.add(tabId);
+  attach(tabId, frameId, port, port.sender?.url ?? "");
+  if (frameId === 0) connectedTabs.add(tabId);
 
   port.onMessage.addListener(async (msg: ToBackground) => {
     await ready;
+    if (msg.type === "response") return resolveResponse(tabId, frameId, msg.requestId, msg.payload);
+    if (msg.type === "pageChanged") return guides.get(tabId)?.pageChanged();
+    if (msg.type === "keepalive") return;
+    if (frameId !== 0) return; // only the top frame's panel sends commands
+
     const task = tasks.get(tabId);
+    guides.get(tabId)?.touch();
     switch (msg.type) {
       case "hello":
         pushView(tabId);
+        guides.get(tabId)?.pageChanged(); // a new page loaded in this tab
         break;
       case "start": {
         task?.stop();
-        const t = new Task(tabId, msg.goal, () => pushView(tabId), () => mode);
+        const t = new Task(
+          tabId,
+          msg.goal,
+          (tk) => {
+            pushView(tabId);
+            if (!tk.active) guides.get(tabId)?.pageChanged(); // look again once the task is over
+          },
+          () => mode,
+        );
         tasks.set(tabId, t);
         pushView(tabId);
         void t.run();
@@ -71,27 +94,31 @@ chrome.runtime.onConnect.addListener((port) => {
         mode = msg.mode;
         await saveSettings({ mode: msg.mode });
         break;
-      case "response":
-        resolveResponse(tabId, msg.requestId, msg.payload);
+      case "guide":
+        guideFor(tabId).setOn(msg.on);
+        break;
+      case "showSuggestion":
+        void page.act(tabId, { type: "highlight", id: msg.elementId, label: "Here" }).catch(() => {});
+        setTimeout(() => void page.act(tabId, { type: "clearHighlight" }).catch(() => {}), 4000);
         break;
       case "openSettings":
         if (msg.section) void chrome.tabs.create({ url: chrome.runtime.getURL(`options.html#${msg.section}`) });
         else void chrome.runtime.openOptionsPage();
         break;
-      case "keepalive":
-        break;
     }
   });
 
   port.onDisconnect.addListener(() => {
-    detach(tabId, port);
-    connectedTabs.delete(tabId);
+    detach(tabId, frameId, port);
+    if (frameId === 0) connectedTabs.delete(tabId);
   });
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   tasks.get(tabId)?.stop();
   tasks.delete(tabId);
+  guides.get(tabId)?.setOn(false);
+  guides.delete(tabId);
 });
 
 chrome.commands.onCommand.addListener(async (command) => {

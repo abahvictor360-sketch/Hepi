@@ -92,7 +92,7 @@ export function labelFor(el: HTMLElement): string {
   const title = el.getAttribute("title");
 
   // Nearby text: the closest preceding label-like text in the same container.
-  const near = nearbyText(el);
+  const near = nearbyText(el) || (el instanceof HTMLInputElement && el.type === "file" ? textOf(el.parentElement) : "");
   return clean(near || placeholder || title || el.getAttribute("name") || "");
 }
 
@@ -259,6 +259,14 @@ function visibleErrors(): string[] {
   return Array.from(msgs).slice(0, 20);
 }
 
+/** Upload boxes ("Drop your CV here") often hide the real file input inside a visible container. */
+function isHiddenFileInputInDropzone(el: HTMLElement): boolean {
+  if (!(el instanceof HTMLInputElement) || el.type !== "file" || el.disabled) return false;
+  if (el.closest(`#${HEPI_HOST_ID}`)) return false;
+  const container = el.parentElement;
+  return Boolean(container && isVisible(container));
+}
+
 export function takeSnapshot(): PageSnapshot {
   const seen = new Set<Element>();
   const elements: SnapshotElement[] = [];
@@ -267,7 +275,7 @@ export function takeSnapshot(): PageSnapshot {
     if (seen.has(el)) continue;
     seen.add(el);
     if (el instanceof HTMLInputElement && el.type === "hidden") continue;
-    if (!isVisible(el)) continue;
+    if (!isVisible(el) && !isHiddenFileInputInDropzone(el)) continue;
     // Skip links/buttons nested inside another interactive element we already have.
     elements.push(describeElement(el));
   }
@@ -289,5 +297,6 @@ export function takeSnapshot(): PageSnapshot {
     elements,
     errors: visibleErrors(),
     blockers: detectBlockers(elements),
+    viewport: { width: window.innerWidth, height: window.innerHeight },
   };
 }

@@ -31,6 +31,29 @@ export interface Settings {
   mode: ControlMode;
   disabledSites: string[]; // hostnames where Hepi stays hidden
   apiBaseUrl: string; // blank = default Anthropic API. Used for local testing.
+  guideIntervalSec: number; // minimum seconds between Guide me updates
+}
+
+export type DocumentKind = "cv" | "resume" | "cover_letter" | "certificate" | "other";
+
+export const DOCUMENT_KINDS: { id: DocumentKind; name: string }[] = [
+  { id: "cv", name: "CV" },
+  { id: "resume", name: "Resume" },
+  { id: "cover_letter", name: "Cover letter" },
+  { id: "certificate", name: "Certificate" },
+  { id: "other", name: "Other" },
+];
+
+/** A file the user uploaded in settings. Hepi reads its text and can attach it to upload fields. */
+export interface StoredDocument {
+  id: string;
+  name: string;
+  kind: DocumentKind;
+  mime: string;
+  size: number;
+  data: string; // base64 file bytes
+  text: string; // extracted text, used as context
+  addedAt: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -39,6 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mode: "confirm",
   disabledSites: [],
   apiBaseUrl: "",
+  guideIntervalSec: 30,
 };
 
 export const EMPTY_PROFILE: Profile = {
@@ -92,6 +116,7 @@ export interface SnapshotElement {
   sensitive?: boolean; // password / card fields: value never sent, never filled
   submitLike?: boolean; // button of type=submit
   href?: string;
+  frameUrl?: string; // set for elements inside an embedded frame
 }
 
 export type Blocker = "captcha" | "login" | "payment";
@@ -104,6 +129,8 @@ export interface PageSnapshot {
   elements: SnapshotElement[];
   errors: string[]; // visible validation messages
   blockers: Blocker[];
+  viewport?: { width: number; height: number };
+  frames?: { id: string; url: string; title: string }[]; // embedded frames merged into this snapshot
 }
 
 // ---------- Actions ----------
@@ -114,6 +141,7 @@ export type PageAction =
   | { type: "check"; id: string; checked: boolean }
   | { type: "click"; id: string }
   | { type: "scroll"; direction: "up" | "down" }
+  | { type: "attach"; id: string; name: string; mime: string; data: string }
   | { type: "highlight"; id: string; label: string }
   | { type: "clearHighlight" };
 
@@ -178,6 +206,28 @@ export const IDLE_VIEW: TaskView = {
   costUsd: 0,
 };
 
+// ---------- Guide me ----------
+
+export interface Suggestion {
+  id: string;
+  text: string;
+  elementId?: string; // something on the page to point at
+  goal?: string; // a task Hepi can do for the user
+}
+
+export interface GuideView {
+  on: boolean;
+  status: "idle" | "thinking" | "paused" | "error";
+  summary: string;
+  prediction: string;
+  suggestions: Suggestion[];
+  updatedAt: number;
+  costUsd: number;
+  error?: string;
+}
+
+export const GUIDE_OFF: GuideView = { on: false, status: "idle", summary: "", prediction: "", suggestions: [], updatedAt: 0, costUsd: 0 };
+
 // ---------- Messages over the port ----------
 
 // content -> background
@@ -191,11 +241,14 @@ export type ToBackground =
   | { type: "setMode"; mode: ControlMode }
   | { type: "response"; requestId: string; payload: unknown }
   | { type: "keepalive" }
-  | { type: "openSettings"; section?: string };
+  | { type: "openSettings"; section?: string }
+  | { type: "guide"; on: boolean }
+  | { type: "pageChanged" }
+  | { type: "showSuggestion"; elementId: string };
 
 // background -> content
 export type ToContent =
-  | { type: "view"; view: TaskView; mode: ControlMode; hasApiKey: boolean }
+  | { type: "view"; view: TaskView; mode: ControlMode; hasApiKey: boolean; guide: GuideView }
   | { type: "request"; requestId: string; op: "snapshot" }
   | { type: "request"; requestId: string; op: "act"; action: PageAction }
   | { type: "togglePanel" };

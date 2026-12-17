@@ -9,7 +9,7 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="top">
-    <span class="logo" aria-hidden="true">H</span>
+    <img class="logo" src="icons/mark.svg" alt="" width="40" height="40" />
     <div>
       <h1>Hepi settings</h1>
       <p class="muted">Everything here is stored only in this browser.</p>
@@ -20,6 +20,7 @@
     <nav aria-label="Settings sections">
       <a href="#start">Getting started</a>
       <a href="#profile">My profile</a>
+      <a href="#documents">My documents</a>
       <a href="#answers">Saved answers</a>
       <a href="#control">Control</a>
       <a href="#log">Activity log</a>
@@ -107,10 +108,31 @@
         </form>
       </section>
 
+      <section id="documents" aria-labelledby="documents-h">
+        <h2 id="documents-h">My documents</h2>
+        <p class="muted">Add your CV, resume, cover letter or certificates. Hepi reads them to answer questions, and attaches them when a form asks you to upload a file.</p>
+        <ul id="docList" class="list" aria-label="Your documents" data-empty="No documents yet."></ul>
+        <div class="grid">
+          <div class="field">
+            <label for="docKind">What is it?</label>
+            <select id="docKind"></select>
+          </div>
+          <div class="field">
+            <span class="label-like" id="docFileLabel">File <span class="opt">(PDF, Word .docx or .txt, up to 10 MB)</span></span>
+            <div class="row">
+              <label class="btn primary" for="docFile">Choose a file…</label>
+              <input id="docFile" type="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" class="visually-hidden" aria-labelledby="docFileLabel" />
+            </div>
+          </div>
+        </div>
+        <span class="status" id="docStatus" role="status"></span>
+        <p class="hint">Word and text files are read in your browser. A PDF is sent to Claude once to read its text. Files stay in this browser.</p>
+      </section>
+
       <section id="answers" aria-labelledby="answers-h">
         <h2 id="answers-h">Saved answers</h2>
         <p class="muted">When you answer one of Hepi's questions and tick "Remember", it's saved here and reused next time.</p>
-        <ul id="answerList" class="list"></ul>
+        <ul id="answerList" class="list" data-empty="No saved answers yet."></ul>
         <form id="answerForm" class="grid">
           <div class="field"><label for="newQ">Question</label><input id="newQ" placeholder="e.g. Expected salary" /></div>
           <div class="field"><label for="newA">Answer</label><input id="newA" /></div>
@@ -129,6 +151,16 @@
         <div class="field">
           <label for="disabledSites">Sites where Hepi stays hidden <span class="opt">(one per line, e.g. mybank.com)</span></label>
           <textarea id="disabledSites" rows="3"></textarea>
+        </div>
+        <div class="field">
+          <label for="guideInterval">Guide me: look again at most every</label>
+          <select id="guideInterval">
+            <option value="15">15 seconds</option>
+            <option value="30">30 seconds</option>
+            <option value="60">1 minute</option>
+            <option value="120">2 minutes</option>
+          </select>
+          <p class="hint">Each look costs a little. Guide me pauses itself after 20 updates if you're not using the page.</p>
         </div>
         <div class="row">
           <button type="button" class="btn primary" id="saveControl">Save</button>
