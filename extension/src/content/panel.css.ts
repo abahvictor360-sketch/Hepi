@@ -63,8 +63,10 @@ export const PANEL_CSS = /* css */ `
   border: 0;
   background: var(--hepi-primary);
   color: var(--hepi-on-primary);
-  font: 700 20px/1 inherit;
   font-family: inherit;
+  font-weight: 700;
+  font-size: 20px;
+  line-height: 1;
   display: grid; place-items: center;
   box-shadow: var(--hepi-shadow);
   cursor: grab;

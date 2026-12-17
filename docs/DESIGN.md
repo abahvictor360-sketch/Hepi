@@ -1,6 +1,6 @@
 # Hepi — Design Document
 
-> **Status:** Draft v0.1 · **Date:** 2026-12-17
+> **Status:** v0.2, Phase 1 MVP built (see roadmap) · **Date:** 2026-12-17
 > Hepi is a personal AI assistant that sits on top of your screen, understands what it sees, and performs tasks for you, such as filling out multi-page forms, while you stay in control.
 
 ---
@@ -449,16 +449,16 @@ hepi/
 ## 17. Roadmap
 
 ### Phase 1: Hepi Browser (MVP)
-| Milestone | Deliverable |
-|---|---|
-| **M1: Skeleton** | Extension loads, floating panel on every page, Start/Stop, hotkey, settings page with API key |
-| **M2: See** | Page snapshot builder; "What's on this page?" works |
-| **M3: Do** | Action executor (fill, select, check, click) and the agent loop with simple commands |
-| **M4: Profile** | "My Profile" page and CV upload with extraction |
-| **M5: Forms** | Multi-page form filling, written answers, final review screen |
-| **M6: Safety** | Control modes, always-confirm list, CAPTCHA/login/payment detection, activity log |
-| **M7: Memory** | Saved answers, preferences, site notes |
-| **M8: Polish** | Tests on sample forms, error handling, user guide |
+| Milestone | Deliverable | Status |
+|---|---|---|
+| **M1: Skeleton** | Extension loads, floating panel on every page, Start/Stop, hotkey, settings page with API key | ✅ Done |
+| **M2: See** | Page snapshot builder; "What's on this page?" works | ✅ Done |
+| **M3: Do** | Action executor (fill, select, check, click) and the agent loop with simple commands | ✅ Done |
+| **M4: Profile** | "My Profile" page and CV upload with extraction | ✅ Done (paste CV, or read it from a PDF) |
+| **M5: Forms** | Multi-page form filling, written answers, final review screen | ✅ Done |
+| **M6: Safety** | Control modes, always-confirm list, CAPTCHA/login/payment detection, activity log | ✅ Done |
+| **M7: Memory** | Saved answers, preferences, site notes | 🟡 Saved answers and writing preferences done; site notes not yet |
+| **M8: Polish** | Tests on sample forms, error handling, user guide | 🟡 Unit and end-to-end tests, axe checks and user guide done; iframe forms and live-API testing next |
 
 ### Phase 2: Hepi Desktop
 Always-on-top app, screen control, bridge to the extension.

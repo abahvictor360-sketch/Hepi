@@ -1,0 +1,77 @@
+# Hepi browser extension
+
+Hepi sits on top of any web page, reads it, and fills in forms or does tasks for you. It asks before anything important. See [../docs/DESIGN.md](../docs/DESIGN.md) for the full design.
+
+## Install (Chrome, Edge or Brave)
+
+1. Install [Node.js](https://nodejs.org) 20 or newer.
+2. In this folder, run:
+   ```bash
+   npm install
+   npm run build
+   ```
+3. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`).
+4. Turn on **Developer mode** (top right).
+5. Click **Load unpacked** and choose the `extension/dist` folder.
+6. The Hepi settings page opens. Add your Claude API key, press **Test connection**, then fill in **My profile** (paste your CV or read it from a PDF).
+
+Get an API key at [console.anthropic.com](https://console.anthropic.com) → API keys. You pay Anthropic directly; the panel shows an estimated cost per task.
+
+## Use
+
+1. Open a page, for example a job application form.
+2. Click the round **H** button in the corner, or press **Alt+Shift+H**.
+3. Choose **Fill this form**, or type what you want ("Click through to the settings page and turn on dark mode").
+4. Hepi fills fields and moves through the pages. It shows a **Needs you** card when it has a question, needs a file, hits a CAPTCHA or login, or wants approval.
+5. Before a final submit, Hepi shows everything it filled in for review. Nothing is submitted until you press **Approve**.
+6. Press **Stop** or **Esc** at any time.
+
+### Control modes
+| Mode | What Hepi does |
+|---|---|
+| Watch | Only reads and explains. No actions. |
+| Confirm (default) | Fills fields and clicks Next/Continue on its own; asks before other clicks. |
+| Auto | Works on its own, but still asks before submitting, paying, deleting, sending or agreeing to terms. |
+
+Always, in every mode: Hepi never types passwords or card details, never solves CAPTCHAs, and can't pick files for you. It hands those to you.
+
+## Develop
+
+```bash
+npm run watch      # rebuild on change, then press reload on chrome://extensions
+npm run typecheck  # TypeScript
+npm test           # unit tests (page reading, actions, safety rules, motion)
+npm run e2e        # end-to-end: loads the extension in Chromium and fills a 3-page
+                   # job application against a scripted fake Claude API (no cost)
+```
+
+The end-to-end test also runs an axe accessibility scan (WCAG 2.2 AA) on the panel in light and dark mode and on the settings page, and saves screenshots to `test-results/`.
+
+## How it works
+
+```
+src/
+├── background/   the "brain" (service worker)
+│   ├── agent.ts    agent loop: observe → Claude decides → safety check → act → verify
+│   ├── ai.ts       Claude client, tools, instructions
+│   ├── tabs.ts     connection to each tab's page agent
+│   └── index.ts    wiring: tasks per tab, hotkey, toolbar button
+├── content/      runs in each page
+│   ├── snapshot.ts reads the page into a compact list of fields and buttons
+│   ├── actions.ts  fills, selects, ticks and clicks like real input
+│   ├── panel.ts    bubble, panel and focus ring (Shadow DOM)
+│   └── spring.ts   interruptible spring motion for the bubble
+├── options/      settings page (API key, profile, answers, control, log, data)
+└── shared/       types, storage, safety rules, snapshot formatting
+```
+
+- **AI model:** Claude Opus 5.5 by default (`claude-opus-5-5`), with Sonnet 5.5 and Haiku 5.5 as cheaper options. Server-side refusal fallbacks are turned on for Opus and Sonnet.
+- **Safety rules are code** (`src/shared/safety.ts`), not AI judgement. Page text is marked as untrusted data in the prompt.
+- **Privacy:** password and card fields are masked before anything is sent; the profile, answers and log stay in `chrome.storage.local`.
+
+## Known limits (next steps)
+
+- Forms inside iframes (some job portals embed their form this way) aren't read yet; Hepi works in the top page only.
+- Complex custom widgets (fancy date pickers, searchable dropdowns) may need a second try or your help.
+- If Chrome restarts the background worker in the middle of a task (rare), the task stops and you can start it again.
+- Not tested yet against a live Claude API key in this repository's test suite (the e2e test uses a scripted fake).

@@ -35,6 +35,7 @@ export class Panel {
   private isOpen = false;
   private lastNeedId = "";
   private lastAnnounced = "";
+  private firstRender = true;
 
   private sx: Spring;
   private sy: Spring;
@@ -169,10 +170,10 @@ export class Panel {
 
     this.composer.disabled = busy || !hasApiKey;
     this.sendBtn.disabled = busy || !hasApiKey;
-    this.composer.placeholder = busy ? "Hepi is working… press Stop or Esc to stop" : "Tell Hepi what to do…";
+    this.composer.placeholder = busy ? "Hepi is working…" : "Tell Hepi what to do…";
 
     this.footer.innerHTML = `
-      ${busy ? `<button class="btn danger" data-act="stop">${ICONS.stop}Stop</button>` : `<span>${modeHint(mode)}</span>`}
+      ${busy ? `<button class="btn danger" data-act="stop" title="Stop (Esc)">${ICONS.stop}Stop</button>` : `<span>${modeHint(mode)}</span>`}
       <span>${view.costUsd > 0 ? `≈ $${view.costUsd.toFixed(view.costUsd < 0.1 ? 3 : 2)}` : ""}
       <button class="btn link" data-act="log">Log</button></span>`;
 
@@ -184,10 +185,14 @@ export class Panel {
     if (view.needsYou && view.needsYou.id !== this.lastNeedId) {
       this.lastNeedId = view.needsYou.id;
       this.liveAssertive.textContent = `Hepi needs you: ${needText(view.needsYou)}`;
+      this.body.scrollTop = 0; // the card is at the top: make sure it's in view
       if (!this.isOpen) this.toggle(true);
       setTimeout(() => this.focusBest(), 50);
     }
     if (!view.needsYou) this.lastNeedId = "";
+    // On a new page load during (or right after) a task, reopen so the user keeps seeing progress.
+    if (this.firstRender && view.status !== "idle" && !this.isOpen) this.toggle(true);
+    this.firstRender = false;
     this.placePanel();
   }
 
@@ -209,7 +214,7 @@ export class Panel {
   private idleBlock() {
     return `<div class="notice">Hi! I can fill in forms and do tasks on this page. You stay in control: I'll ask before anything important.</div>
       <div class="quick">
-        <button class="btn primary" data-goal="Fill in this form for me using my profile. Go through every page, but stop before the final submit so I can review it.">${ICONS.form}Fill this form</button>
+        <button class="btn primary" data-goal="Fill in this form for me using my profile, page by page. Show me everything for review before it is submitted.">${ICONS.form}Fill this form</button>
         <button class="btn" data-goal="What is on this page? Give me a short summary of what I can do here.">${ICONS.eye}What's on this page?</button>
       </div>`;
   }

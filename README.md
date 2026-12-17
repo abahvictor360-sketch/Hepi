@@ -8,4 +8,6 @@ Hepi is a personal AI assistant that sits on top of your screen, understands wha
 
 See the full plan in [docs/DESIGN.md](docs/DESIGN.md).
 
-Status: design stage, no code yet.
+## Status
+
+Phase 1 is working: the browser extension is in [extension/](extension/). See [extension/README.md](extension/README.md) to install and use it.
