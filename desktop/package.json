@@ -1,0 +1,68 @@
+{
+  "name": "hepi-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hepi Desktop: an always-on-top AI assistant that sees your screen and helps you do tasks.",
+  "main": "dist/main.js",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "e2e": "npm run build && xvfb-run -a -s \"-screen 0 1280x800x24\" node tests/e2e/run.mjs",
+    "dist": "npm run build && electron-builder",
+    "dist:win-zip": "npm run build && electron-builder --win zip --x64"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "axe-core": "^4.14.1",
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "@anthropic-ai/sdk": "^1.22.0"
+  },
+  "author": "Hepi",
+  "build": {
+    "appId": "app.hepi.desktop",
+    "productName": "Hepi",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/**/*.map",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icon.png",
+      "category": "Utility"
+    },
+    "publish": null
+  }
+}

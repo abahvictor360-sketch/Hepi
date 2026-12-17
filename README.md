@@ -12,4 +12,6 @@ See the full plan in [docs/DESIGN.md](docs/DESIGN.md).
 
 Phase 1 is working: the browser extension is in [extension/](extension/). See [extension/README.md](extension/README.md) to install and use it. It fills multi-page forms (including ones embedded from other sites), uses the CV and documents you upload, and has a **Guide me** mode that watches the page and suggests what to do next.
 
+Phase 2 has started: **Hepi Desktop** is in [desktop/](desktop/). It's an always-on-top button that sees your screen and uses the mouse and keyboard for you (Windows and Linux; macOS can look and guide). See [desktop/README.md](desktop/README.md).
+
 The logo and icons are in [brand/](brand/).

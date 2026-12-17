@@ -1,0 +1,405 @@
+// Hepi Desktop panel. Renders the state the main process sends; sends back what the user does.
+import { ICONS, MARK } from "../../../extension/src/content/icons";
+import type { HepiApi } from "../preload";
+import type { AppState, ControlMode, GuideView, Need, Profile, TaskView } from "../shared/types";
+
+declare global {
+  interface Window {
+    hepi: HepiApi;
+  }
+}
+
+const hepi = window.hepi;
+const app = document.getElementById("app")!;
+
+let state: AppState | null = null;
+let open = false;
+let tab: "assistant" | "settings" = "assistant";
+const drafts: Record<string, string> = {}; // text the user is typing, kept across re-renders
+let lastNeedId = "";
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const MODES: { id: ControlMode; name: string; hint: string }[] = [
+  { id: "watch", name: "Watch", hint: "Only looks and explains" },
+  { id: "confirm", name: "Confirm", hint: "Asks before every click and keypress" },
+  { id: "auto", name: "Auto", hint: "Works on its own; asks before important steps" },
+];
+
+// ---------- Rendering ----------
+
+function render() {
+  if (!state) return;
+  const focusId = (document.activeElement as HTMLElement | null)?.id ?? "";
+  if (!open) app.innerHTML = bubble(state);
+  else app.innerHTML = panel(state);
+  for (const [id, value] of Object.entries(drafts)) {
+    const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
+    if (el && el.value !== value) el.value = value;
+  }
+  if (focusId) document.getElementById(focusId)?.focus();
+  drawPreview();
+}
+
+function bubble(s: AppState) {
+  const need = Boolean(s.view.need);
+  const busy = s.view.status === "running" || s.guide.status === "thinking";
+  const label = need ? "Open Hepi: Hepi needs you" : busy ? "Open Hepi: working" : "Open Hepi";
+  return `<button class="bubble ${need ? "attention" : ""} ${busy ? "busy" : ""}" id="bubble" aria-label="${label}" title="Hepi (Alt+Shift+H)">${MARK}<span class="badge"></span></button>`;
+}
+
+function panel(s: AppState) {
+  const v = s.view;
+  const busy = v.status === "running" || v.status === "waiting";
+  return `<div class="panel" role="dialog" aria-label="Hepi assistant">
+    <div class="head" id="head">
+      <div class="logo">${MARK}<span>Hepi</span></div>
+      <label class="visually-hidden" for="mode">Control mode</label>
+      <select class="mode" id="mode" title="${esc(MODES.find((m) => m.id === s.settings.mode)?.hint ?? "")}">
+        ${MODES.map((m) => `<option value="${m.id}" ${m.id === s.settings.mode ? "selected" : ""}>${m.name}</option>`).join("")}
+      </select>
+      <button class="icon-btn ${s.guide.on ? "on" : ""}" data-act="guide" aria-pressed="${s.guide.on}" aria-label="Guide me: watch my screen and suggest what to do" title="Guide me">${ICONS.eye}</button>
+      <button class="icon-btn ${tab === "settings" ? "on" : ""}" data-act="settings" aria-pressed="${tab === "settings"}" aria-label="Settings" title="Settings">${ICONS.settings}</button>
+      <button class="icon-btn" data-act="close" aria-label="Minimise Hepi" title="Minimise (Alt+Shift+H)">${ICONS.minimise}</button>
+    </div>
+    ${tab === "settings" ? `<div class="body settings" id="settingsBody"></div>` : `<div class="body" aria-live="polite">${assistant(s)}</div>`}
+    ${tab === "settings" ? "" : `<div class="foot">${foot(v, busy, s)}</div>`}
+  </div>`;
+}
+
+function assistant(s: AppState) {
+  const v = s.view;
+  const parts: string[] = [];
+  if (!s.settings.hasApiKey) {
+    parts.push(`<div class="notice warn"><p>Add your Claude API key to get started.</p><div class="row"><button class="btn primary" data-act="settings">Open settings</button></div></div>`);
+  }
+  if (s.controlNote) parts.push(`<div class="notice warn" role="note">${esc(s.controlNote)}</div>`);
+  if (v.need) parts.push(needCard(v.need));
+  if (s.guide.on && v.status !== "running" && !v.need) parts.push(guideBlock(s.guide));
+  if (v.status === "idle") {
+    if (!s.guide.on) {
+      parts.push(`<div class="notice">Hi! Tell me what to do on your computer, or press the eye and I'll watch your screen and suggest what to do. You stay in control: press Alt+Shift+X to stop me at any time.</div>`);
+    }
+    if (s.settings.hasApiKey) {
+      parts.push(`<div class="row">
+        <button class="btn" data-goal="What's on my screen? Explain it briefly.">What's on my screen?</button>
+        ${s.guide.on ? "" : `<button class="btn" data-act="guide">Guide me</button>`}
+      </div>`);
+    }
+  } else {
+    parts.push(taskBlock(v));
+  }
+  return parts.join("");
+}
+
+function needCard(n: Need) {
+  if (n.kind === "question") {
+    return `<div class="card" role="alertdialog" aria-labelledby="needTitle">
+      <span class="eyebrow">Needs you</span>
+      <h2 id="needTitle">${esc(n.question)}</h2>
+      <label class="visually-hidden" for="answer">Your answer</label>
+      <textarea id="answer" rows="3"></textarea>
+      <label class="radio"><input type="checkbox" id="remember" checked> Remember this answer</label>
+      <div class="row"><button class="btn primary" data-act="answer">Answer</button><button class="btn" data-act="skip">Skip</button></div>
+    </div>`;
+  }
+  return `<div class="card" role="alertdialog" aria-labelledby="needTitle" aria-describedby="needDetail">
+    <span class="eyebrow">Approve?</span>
+    <h2 id="needTitle">${esc(n.title)}</h2>
+    <p id="needDetail">${esc(n.detail)}</p>
+    ${n.shot ? `<canvas class="preview" id="preview" width="372" height="210" role="img" aria-label="${n.point ? "Close-up of where Hepi will act, marked with a ring" : "Your screen right now"}"></canvas>` : ""}
+    <div class="row">
+      <button class="btn primary" data-act="approve">Approve</button>
+      ${n.canApproveAll ? `<button class="btn" data-act="approveAll" title="Don't ask again for clicks and typing in this task">Approve all</button>` : ""}
+      <button class="btn" data-act="deny">No</button>
+    </div>
+  </div>`;
+}
+
+/** Draw a close-up around the point Hepi will act on, with a ring marking the spot. */
+function drawPreview() {
+  const c = document.getElementById("preview") as HTMLCanvasElement | null;
+  const n = state?.view.need;
+  if (!c || !n || n.kind !== "approval" || !n.shot) return;
+  const img = new Image();
+  img.onload = () => {
+    const ctx = c.getContext("2d")!;
+    const W = c.width;
+    const H = c.height;
+    ctx.clearRect(0, 0, W, H);
+    if (!n.point) {
+      const s = Math.min(W / img.width, H / img.height);
+      ctx.drawImage(img, (W - img.width * s) / 2, (H - img.height * s) / 2, img.width * s, img.height * s);
+      return;
+    }
+    // A region about a third of the screen wide, centred on the point.
+    const rw = Math.min(img.width, Math.round(img.width / 3));
+    const rh = Math.round((rw * H) / W);
+    const px = n.point[0] * img.width;
+    const py = n.point[1] * img.height;
+    const sx = Math.min(Math.max(0, px - rw / 2), img.width - rw);
+    const sy = Math.min(Math.max(0, py - rh / 2), img.height - rh);
+    ctx.drawImage(img, sx, sy, rw, rh, 0, 0, W, H);
+    const mx = ((px - sx) / rw) * W;
+    const my = ((py - sy) / rh) * H;
+    for (const [r, colour, width] of [[16, "#FFFFFF", 6], [16, "#C2410C", 3]] as const) {
+      ctx.beginPath();
+      ctx.arc(mx, my, r, 0, Math.PI * 2);
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+  };
+  img.src = n.shot;
+}
+
+function guideBlock(g: GuideView) {
+  const status =
+    g.status === "thinking" ? "Looking at your screen…"
+    : g.status === "paused" ? "Paused to save cost"
+    : g.status === "error" ? "Couldn't update"
+    : g.updatedAt ? `Updated ${new Date(g.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+    : "Watching…";
+  return `<section class="guide" aria-label="Guide me">
+    <div class="guide-head"><strong>${ICONS.eye}Guide me</strong><span class="muted">${esc(status)}</span></div>
+    ${g.summary ? `<p>${esc(g.summary)}</p>` : ""}
+    ${g.prediction ? `<p><strong>Likely next:</strong> ${esc(g.prediction)}</p>` : ""}
+    ${g.suggestions.length ? `<ul class="suggs" aria-label="Suggestions">${g.suggestions
+      .map((s) => `<li class="sugg"><span>${esc(s.text)}</span>${s.goal ? `<div class="row"><button class="btn primary" data-goal="${esc(s.goal)}">Do it</button></div>` : ""}</li>`)
+      .join("")}</ul>` : ""}
+    ${g.status === "paused" ? `<div class="row"><button class="btn primary" data-act="guideResume">Resume</button></div>` : ""}
+    ${g.error ? `<p class="error">${esc(g.error)}</p>` : ""}
+  </section>`;
+}
+
+function taskBlock(v: TaskView) {
+  const status =
+    v.status === "running" ? v.thinking ?? "Working…"
+    : v.status === "waiting" ? "Waiting for you"
+    : v.status === "done" ? "Done"
+    : v.status === "stopped" ? "Stopped"
+    : "Something went wrong";
+  const icon = (st: string) => ICONS[st as keyof typeof ICONS] ?? ICONS.waiting;
+  return `<div>
+      <div class="task-goal">${esc(v.goal)}</div>
+      <div class="status">${esc(status)}</div>
+    </div>
+    ${v.error ? `<p class="error" role="alert">${esc(v.error)}</p>` : ""}
+    ${v.steps.length ? `<ol class="steps" aria-label="Steps">${v.steps
+      .slice(-12)
+      .map((st) => `<li class="${st.status}">${icon(st.status)}<div><div class="t">${esc(st.title)}</div>${st.detail ? `<div class="d">${esc(st.detail)}</div>` : ""}</div></li>`)
+      .join("")}</ol>` : ""}
+    <div class="chat">${v.chat.slice(-8).map((m) => `<div class="msg ${m.from}">${esc(m.text)}</div>`).join("")}</div>
+    ${["done", "stopped", "error"].includes(v.status) ? `<div class="row"><button class="btn" data-act="newTask">New task</button></div>` : ""}`;
+}
+
+function foot(v: TaskView, busy: boolean, s: AppState) {
+  const cost = v.costUsd + s.guide.costUsd;
+  return `${busy
+      ? `<button class="btn danger" data-act="stop">${ICONS.stop} Stop (Alt+Shift+X)</button>`
+      : `<form class="composer" id="composer"><label class="visually-hidden" for="goal">Tell Hepi what to do</label><input type="text" id="goal" placeholder="Tell Hepi what to do…" autocomplete="off" ${s.settings.hasApiKey ? "" : "disabled"}><button class="btn primary send" aria-label="Send" ${s.settings.hasApiKey ? "" : "disabled"}>${ICONS.send}</button></form>`}
+    <div class="row spread muted"><span>${esc(MODES.find((m) => m.id === s.settings.mode)?.hint ?? "")}</span><span>${cost > 0 ? `≈ $${cost.toFixed(cost < 0.1 ? 3 : 2)}` : ""}</span></div>`;
+}
+
+// ---------- Settings ----------
+
+async function renderSettings() {
+  const box = document.getElementById("settingsBody");
+  if (!box) return;
+  const data = await hepi.settings();
+  const p: Profile = data.profile;
+  const st = data.settings;
+  const f = (id: keyof Profile, label: string, type = "text") =>
+    `<div class="field"><label for="p_${id}">${label}</label><input type="${type}" id="p_${id}" value="${esc(String(p[id] ?? ""))}"></div>`;
+  box.innerHTML = `
+    <h2>Claude API key</h2>
+    <div class="field"><label for="apiKey">API key ${st.hasApiKey ? "(saved)" : ""}</label><input type="password" id="apiKey" placeholder="${st.hasApiKey ? "Saved. Paste a new key to replace it." : "sk-ant-…"}" autocomplete="off"></div>
+    <div class="field"><label for="model">Model</label><select id="model">${data.models.map((m: { id: string; name: string }) => `<option value="${m.id}" ${m.id === st.model ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></div>
+    <div class="row"><button class="btn primary" data-set="saveKey">Save</button><button class="btn" data-set="testKey">Test connection</button></div>
+    <p class="muted" id="keyStatus" role="status">${st.hasApiKey && !st.keyStoredSecurely ? "This computer has no keychain, so the key is stored unencrypted in Hepi's settings file." : ""}</p>
+
+    <h2>Control</h2>
+    <fieldset><legend>When Hepi uses your mouse and keyboard</legend>
+      ${MODES.map((m) => `<label class="radio"><input type="radio" name="mode" value="${m.id}" ${m.id === st.mode ? "checked" : ""}> <span><strong>${m.name}</strong>: ${m.hint}</span></label>`).join("")}
+    </fieldset>
+    <div class="field"><label for="guideInterval">Guide me looks again at most every</label>
+      <select id="guideInterval">${[15, 30, 60, 120].map((n) => `<option value="${n}" ${n === st.guideIntervalSec ? "selected" : ""}>${n < 60 ? `${n} seconds` : `${n / 60} minute${n > 60 ? "s" : ""}`}</option>`).join("")}</select></div>
+    <div class="row"><button class="btn primary" data-set="saveControl">Save</button></div>
+    <p class="muted" id="controlStatus" role="status"></p>
+
+    <h2>My profile</h2>
+    <p class="muted">Hepi fills things in from this. It never makes up facts.</p>
+    <div class="row"><button class="btn" data-set="import">Import from Hepi for your browser…</button></div>
+    ${f("fullName", "Full name")}${f("email", "Email", "email")}${f("phone", "Phone", "tel")}${f("city", "City")}${f("country", "Country")}
+    <div class="field"><label for="p_cvText">Your CV</label><textarea id="p_cvText" rows="6">${esc(p.cvText)}</textarea></div>
+    <div class="row"><button class="btn primary" data-set="saveProfile">Save profile</button></div>
+    <p class="muted" id="profileStatus" role="status"></p>
+
+    <h2>Activity</h2>
+    <ol class="log" tabindex="0" aria-label="Recent activity">${data.log.map((e: { at: number; kind: string; text: string }) => `<li>${new Date(e.at).toLocaleTimeString()} · ${esc(e.kind)} · ${esc(e.text)}</li>`).join("")}</ol>
+    <div class="row"><button class="btn" data-set="deleteAll">Delete all Hepi data</button></div>`;
+}
+
+async function settingsAction(act: string) {
+  const say = (id: string, text: string, ok = true) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.textContent = text;
+      el.className = ok ? "ok" : "err";
+    }
+  };
+  const val = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
+  switch (act) {
+    case "saveKey": {
+      const patch: Record<string, unknown> = { model: val("model") };
+      if (val("apiKey").trim()) patch.apiKey = val("apiKey").trim();
+      await hepi.saveSettings(patch);
+      return say("keyStatus", "Saved.");
+    }
+    case "testKey": {
+      if (val("apiKey").trim()) await hepi.saveSettings({ apiKey: val("apiKey").trim(), model: val("model") });
+      say("keyStatus", "Testing…");
+      const r = await hepi.testKey();
+      return say("keyStatus", r.message, r.ok);
+    }
+    case "saveControl": {
+      const mode = (document.querySelector('input[name="mode"]:checked') as HTMLInputElement | null)?.value;
+      await hepi.saveSettings({ mode, guideIntervalSec: Number(val("guideInterval")) });
+      return say("controlStatus", "Saved.");
+    }
+    case "saveProfile": {
+      const keys: (keyof Profile)[] = ["fullName", "email", "phone", "city", "country", "cvText"];
+      await hepi.saveProfile(Object.fromEntries(keys.map((k) => [k, val(`p_${k}`)])));
+      return say("profileStatus", "Profile saved.");
+    }
+    case "import": {
+      const r = await hepi.importExport();
+      if (!r.message) return;
+      await renderSettings();
+      return say("profileStatus", r.message, r.ok);
+    }
+    case "deleteAll":
+      if (!confirm("Delete your API key, profile, saved answers and activity from Hepi Desktop? This can't be undone.")) return;
+      await hepi.deleteAll();
+      return renderSettings();
+  }
+}
+
+// ---------- Events ----------
+
+function startGoal(goal: string) {
+  if (!goal.trim()) return;
+  delete drafts.goal;
+  tab = "assistant";
+  hepi.send({ type: "start", goal });
+}
+
+app.addEventListener("input", (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.id === "goal" || t.id === "answer") drafts[t.id] = t.value;
+});
+
+app.addEventListener("submit", (e) => {
+  e.preventDefault();
+  startGoal((document.getElementById("goal") as HTMLInputElement).value);
+});
+
+app.addEventListener("change", (e) => {
+  const t = e.target as HTMLSelectElement;
+  if (t.id === "mode") hepi.send({ type: "setMode", mode: t.value as ControlMode });
+});
+
+app.addEventListener("click", (e) => {
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-act],[data-goal],[data-set]");
+  if (!t || dragged) return;
+  if (t.dataset.goal) return startGoal(t.dataset.goal);
+  if (t.dataset.set) return void settingsAction(t.dataset.set);
+  const need = state?.view.need;
+  switch (t.dataset.act) {
+    case "guide":
+      return hepi.send({ type: "guide", on: !state?.guide.on });
+    case "guideResume":
+      return hepi.send({ type: "guide", on: true });
+    case "settings":
+      tab = tab === "settings" ? "assistant" : "settings";
+      render();
+      if (tab === "settings") void renderSettings();
+      return;
+    case "close":
+      return hepi.send({ type: "expand", open: false });
+    case "stop":
+      return hepi.send({ type: "stop" });
+    case "newTask":
+      return hepi.send({ type: "reset" });
+    case "answer":
+      if (need) {
+        hepi.send({ type: "reply", id: need.id, answer: drafts.answer ?? "", remember: (document.getElementById("remember") as HTMLInputElement)?.checked });
+        delete drafts.answer;
+      }
+      return;
+    case "skip":
+      if (need) hepi.send({ type: "reply", id: need.id, answer: "" });
+      return;
+    case "approve":
+      if (need) hepi.send({ type: "reply", id: need.id, approved: true });
+      return;
+    case "approveAll":
+      if (need) hepi.send({ type: "reply", id: need.id, approved: true, approveAll: true });
+      return;
+    case "deny":
+      if (need) hepi.send({ type: "reply", id: need.id, approved: false });
+      return;
+  }
+});
+
+// Drag the bubble or the panel header to move Hepi. A press without movement is a click.
+let drag: { x: number; y: number } | null = null;
+let dragged = false;
+app.addEventListener("pointerdown", (e) => {
+  const handle = (e.target as HTMLElement).closest("#bubble, #head");
+  if (!handle || (e.target as HTMLElement).closest("select, button:not(#bubble)")) return;
+  drag = { x: e.screenX, y: e.screenY };
+  dragged = false;
+  (handle as HTMLElement).setPointerCapture(e.pointerId);
+});
+app.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const dx = e.screenX - drag.x;
+  const dy = e.screenY - drag.y;
+  if (!dragged && Math.hypot(dx, dy) < 4) return;
+  dragged = true;
+  drag = { x: e.screenX, y: e.screenY };
+  hepi.send({ type: "moveBy", dx, dy });
+});
+app.addEventListener("pointerup", (e) => {
+  const wasBubble = (e.target as HTMLElement).closest("#bubble");
+  const moved = dragged;
+  drag = null;
+  setTimeout(() => (dragged = false), 0);
+  if (wasBubble && !moved) hepi.send({ type: "expand", open: true });
+});
+app.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && open) {
+    if (state?.view.status === "running" || state?.view.status === "waiting") hepi.send({ type: "stop" });
+    else hepi.send({ type: "expand", open: false });
+  }
+  if (e.key === "Enter" && (e.target as HTMLElement).id === "bubble") hepi.send({ type: "expand", open: true });
+});
+
+hepi.onState((s) => {
+  state = s;
+  const needId = s.view.need?.id ?? "";
+  if (needId && needId !== lastNeedId) tab = "assistant";
+  lastNeedId = needId;
+  if (tab !== "settings") render();
+});
+hepi.onOpen((o) => {
+  open = o;
+  render();
+  if (o && tab === "settings") void renderSettings();
+  if (o) (document.getElementById("goal") ?? document.getElementById("answer"))?.focus();
+});
+void hepi.state().then((s) => {
+  state = s;
+  render();
+});

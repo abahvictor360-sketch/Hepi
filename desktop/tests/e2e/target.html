@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign the guestbook</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 20px system-ui, sans-serif; background: #FDFBF5; color: #1F2937; }
+  main { height: 100%; display: grid; place-items: center; }
+  form { display: flex; flex-direction: column; gap: 12px; width: 420px; }
+  /* Big on purpose: the scripted fake AI clicks the middle of the screen without seeing it. */
+  input { font-size: 22px; padding: 12px; height: 260px; border: 2px solid #64748B; border-radius: 8px; }
+  #out { min-height: 32px; font-weight: 700; }
+</style></head>
+<body><main>
+  <form id="f">
+    <label for="name">Your name</label>
+    <input id="name" autocomplete="off">
+    <div id="out" role="status"></div>
+  </form>
+</main>
+<script>
+  window.events = [];
+  const name = document.getElementById("name");
+  name.addEventListener("mousedown", () => window.events.push("click"));
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    window.events.push("submit");
+    document.getElementById("out").textContent = "Hello, " + name.value;
+  });
+</script>
+</body></html>

@@ -382,12 +382,15 @@ Status is never shown by colour alone: every state also has an icon and a word (
 
 ## 13. Phase 2: Hepi Desktop
 
-- **App shell:** Tauri (small and fast) or Electron, with a transparent, frameless, **always-on-top** window.
-- **Global hotkey** to show, hide and stop.
-- **Screen understanding:** screenshots sent to a vision model (computer-use style).
-- **Control:** OS-level mouse and keyboard input.
-- **Bridge:** the desktop app and the browser extension share memory and settings, through local messaging.
-- Same safety rules as Phase 1.
+Built in [`desktop/`](../desktop/) (first version).
+
+- **App shell:** Electron (shares TypeScript, the panel design and the safety approach with the extension). A frameless, transparent, **always-on-top** window that is a 64 px bubble and grows into the panel.
+- **Global hotkeys:** Alt+Shift+H shows/hides, Alt+Shift+X stops.
+- **Screen understanding:** screenshots of the main monitor, sized to at most 1366 px wide, sent to Claude with the computer-use toolset (`computer_toolset_20260801`).
+- **Control:** OS-level input behind one small interface. Windows uses SendInput through a hidden PowerShell process (nothing to install); Linux uses xdotool; macOS can look and guide only, for now.
+- **Safety in code:** Watch blocks all input; Confirm asks before every click, keypress and typing with a close-up of the spot (Approve all for the rest of the task); risky keys (close, lock, delete) always ask; card numbers are never typed; Hepi never clicks its own window. Auto relies on the AI to call `ask_approval` before important steps, because pixels don't carry meaning the way page elements do.
+- **Guide me for the screen:** looks again only when the screen changes (a 48×27 fingerprint), at most every N seconds, and pauses after 20 unattended updates.
+- **Bridge:** for now, the profile and saved answers are imported from the extension's export file. A live link (native messaging) is next.
 
 ---
 
@@ -422,7 +425,7 @@ Status is never shown by colour alone: every state also has an icon and a word (
 | AI | Claude API (vision and tool use) | Strong at reading pages and screens and at agentic tasks |
 | CV parsing | PDF/DOCX text extraction, then AI structuring | Turns a CV into profile data |
 | Tests | Vitest (unit), Playwright (end-to-end on sample forms) | Reliable form-filling tests |
-| Desktop (Phase 2) | Tauri (Rust) + the same TypeScript UI | Lightweight, always-on-top support |
+| Desktop (Phase 2) | Electron + the same TypeScript UI (chosen over Tauri: shares code and the Anthropic SDK with the extension, and is easy to test) | Always-on-top support, screenshots, one codebase for Windows, macOS and Linux |
 
 ---
 
@@ -467,7 +470,13 @@ hepi/
 | **M12: Widgets and packaging** | Custom searchable dropdowns, date/time formats, zip package | ✅ Done |
 
 ### Phase 2: Hepi Desktop
-Always-on-top app, screen control, bridge to the extension.
+| Milestone | Deliverable | Status |
+|---|---|---|
+| **D1: Shell** | Always-on-top bubble and panel, tray, hotkeys, settings with encrypted key | ✅ Done |
+| **D2: See and act** | Screenshots, computer-use toolset, Windows and Linux input, approvals with close-ups | ✅ Done (Linux tested automatically; Windows needs a real-PC test) |
+| **D3: Guide me** | Whole-screen Guide me | ✅ Done |
+| **D4: Bridge** | Share profile/answers with the extension | 🟡 Import from export file; live link next |
+| **D5: macOS input, installers** | macOS mouse/keyboard; signed installers | ⬜ Not started (unsigned Windows build works) |
 
 ### Phase 3: Trading assistant
 Chart reading, alerts, suggestions, demo-account trading via broker API.

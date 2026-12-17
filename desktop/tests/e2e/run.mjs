@@ -1,0 +1,156 @@
+// End-to-end test for Hepi Desktop on Linux. Needs an X display (run through xvfb-run; see `npm run e2e`)
+// and xdotool. A real Chromium window shows a target page; Hepi Desktop runs in Electron next to it and
+// uses the real mouse and keyboard (xdotool), driven by a scripted fake Claude API.
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { startFakeClaude } from "./fake-claude.mjs";
+
+const require = createRequire(import.meta.url);
+const { chromium, _electron } = require("playwright"); // pre-installed globally
+const electronPath = require("electron");
+
+const root = new URL("../..", import.meta.url).pathname;
+const shots = path.join(root, "test-results");
+mkdirSync(shots, { recursive: true });
+const step = (s) => console.log(`  • ${s}`);
+assert.ok(process.env.DISPLAY, "Run this under xvfb-run (npm run e2e does).");
+
+// Serve the target page.
+const target = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(readFileSync(path.join(root, "tests/e2e/target.html")));
+});
+await new Promise((r) => target.listen(0, "127.0.0.1", r));
+const targetUrl = `http://127.0.0.1:${target.address().port}/`;
+const claude = await startFakeClaude();
+
+// Hepi's settings, as if the user had set them up.
+const userData = mkdtempSync(path.join(tmpdir(), "hepi-desktop-e2e-"));
+writeFileSync(path.join(userData, "hepi.json"), JSON.stringify({
+  settings: { model: "claude-opus-5-5", mode: "confirm", guideIntervalSec: 30, apiBaseUrl: claude.url, apiKeyPlain: "test-key" },
+  profile: { fullName: "Ada Obi", email: "ada@example.com", cvText: "Junior developer." },
+  savedAnswers: [],
+  log: [],
+}));
+
+const browser = await chromium.launch({ headless: false, args: ["--window-position=0,0", "--window-size=1280,800", "--kiosk", "--no-first-run"] });
+const page = await browser.newPage({ viewport: null });
+await page.goto(targetUrl);
+await page.locator("#name").waitFor();
+step("target app open on the (virtual) screen");
+
+const app = await _electron.launch({ executablePath: electronPath, args: [path.join(root, "dist/main.js"), "--no-sandbox"], env: { ...process.env, HEPI_USER_DATA: userData } });
+let failed = false;
+try {
+  const win = await app.firstWindow();
+  const bubble = win.locator("#bubble");
+  await bubble.waitFor();
+  step("Hepi bubble shown");
+  await bubble.click();
+  await win.locator(".panel").waitFor();
+  const bounds = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+  assert.ok(bounds.width >= 380 && bounds.height >= 600, `panel window is ${bounds.width}x${bounds.height}`);
+  await win.screenshot({ path: `${shots}/1-idle.png` });
+  step("panel opens");
+
+  // 1) A question about the screen: a text answer, no actions.
+  await win.locator("button", { hasText: "What's on my screen?" }).click();
+  await win.locator(".msg.hepi", { hasText: "guestbook page" }).waitFor({ timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.events.length), 0);
+  step("answered a question about the screen without touching anything");
+  await win.locator("button", { hasText: "New task" }).click();
+
+  // 2) A real task in Confirm mode: approve the click, then approve all.
+  await win.locator("#goal").fill("Type my name into the box and press Enter");
+  await win.locator("#goal").press("Enter");
+  const card = win.locator(".card");
+  await card.locator("h2", { hasText: "Click here" }).waitFor({ timeout: 15000 });
+  await win.locator("#preview").waitFor();
+  await win.waitForTimeout(300); // let the close-up draw
+  await win.screenshot({ path: `${shots}/2-approve-click.png` });
+  assert.equal(await page.evaluate(() => window.events.length), 0, "nothing clicked before approval");
+  step("asked before clicking, with a close-up of the spot");
+  await card.locator("button", { hasText: "Approve" }).first().click();
+
+  await card.locator("h2", { hasText: "Type “Ada Obi”" }).waitFor({ timeout: 15000 });
+  assert.deepEqual(await page.evaluate(() => window.events), ["click"], "the real mouse clicked the name box");
+  step("clicked the name box with the real mouse");
+  await card.locator("button", { hasText: "Approve all" }).click();
+
+  await win.locator(".msg.hepi", { hasText: "I typed Ada Obi and pressed Enter" }).waitFor({ timeout: 15000 });
+  await page.locator("#out", { hasText: "Hello, Ada Obi" }).waitFor({ timeout: 5000 });
+  await win.screenshot({ path: `${shots}/3-done.png` });
+  step("typed the name and pressed Enter with the real keyboard");
+
+  // The API requests followed the computer toolset rules.
+  const task = claude.requests.filter((r) => r.body.tools?.length);
+  const req = task[task.length - 1].body;
+  assert.ok(req.tools.some((t) => t.type === "computer_toolset_20260801" && !("name" in t)));
+  assert.equal(req.model, "claude-opus-5-5");
+  assert.equal(req.fallbacks, "default");
+  assert.deepEqual(req.thinking, { type: "adaptive", display: "updates" });
+  assert.match(task[0].headers["anthropic-beta"], /thinking-display-updates-2026-08-18/);
+  const results = req.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === "tool_result");
+  assert.ok(results.length >= 3 && results.every((r) => r.toolset_name === "computer"), "every computer result echoes toolset_name");
+  assert.ok(results.at(-1).content.some((b) => b.type === "image"), "a fresh screenshot follows the batch");
+  assert.doesNotMatch(JSON.stringify(claude.requests.map((r) => r.body)), /test-key/);
+  step(`${claude.requests.length} AI requests followed the computer toolset rules; key only in headers`);
+
+  // 3) Watch mode: the same task is refused in code.
+  await win.locator("button", { hasText: "New task" }).click();
+  await win.locator("#mode").selectOption("watch");
+  await win.locator("#goal").fill("Type my name into the box and press Enter");
+  await win.locator("#goal").press("Enter");
+  await win.locator(".msg.hepi", { hasText: "Watch mode" }).waitFor({ timeout: 15000 });
+  assert.deepEqual(await page.evaluate(() => window.events), ["click", "submit"], "nothing more happened in Watch mode");
+  step("Watch mode blocked the click in code");
+  await win.locator("#mode").selectOption("confirm");
+  await win.locator("button", { hasText: "New task" }).click();
+
+  // 4) Guide me.
+  await win.locator('[data-act="guide"]').first().click();
+  await win.locator(".guide", { hasText: "A guestbook page asking for your name." }).waitFor({ timeout: 15000 });
+  assert.equal(await win.locator(".task-goal").count(), 0, "New task cleared the old task");
+  await win.locator(".guide .sugg button", { hasText: "Do it" }).waitFor();
+  await win.screenshot({ path: `${shots}/4-guide.png` });
+  const guideReq = claude.requests.find((r) => r.body.output_config?.format);
+  assert.equal(guideReq.body.output_config.effort, "low");
+  assert.ok(guideReq.body.messages[0].content.some((b) => b.type === "image"));
+  await win.locator('[data-act="guide"]').first().click();
+  step("Guide me read the screen and suggested a next step");
+
+  // 5) Accessibility of the panel and the settings view.
+  // The panel's CSP blocks injected scripts (good), so load axe from the Electron side for the test.
+  const axeSrc = readFileSync(require.resolve("axe-core/axe.min.js", { paths: [root] }), "utf8");
+  await app.evaluate(({ BrowserWindow }, src) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(src), axeSrc);
+  const axe = () =>
+    win.evaluate(async () => {
+      const r = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] });
+      return r.violations.map((v) => `${v.id}: ${v.help} ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`);
+    });
+  assert.deepEqual(await axe(), [], "axe violations in the panel");
+  await win.locator('[data-act="settings"]').first().click();
+  await win.locator("#apiKey").waitFor();
+  assert.deepEqual(await axe(), [], "axe violations in settings");
+  await win.screenshot({ path: `${shots}/5-settings.png` });
+  step("no axe accessibility violations (panel and settings)");
+
+  console.log("\nE2E PASSED");
+} catch (e) {
+  failed = true;
+  console.error("\nE2E FAILED:", e);
+  try {
+    const w = await app.firstWindow();
+    await w.screenshot({ path: `${shots}/failure.png` });
+  } catch {}
+} finally {
+  await app.close().catch(() => {});
+  await browser.close();
+  claude.server.close();
+  target.close();
+}
+process.exit(failed ? 1 : 0);
