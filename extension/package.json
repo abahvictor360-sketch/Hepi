@@ -1,0 +1,26 @@
+{
+  "name": "hepi-extension",
+  "version": "0.1.0",
+  "description": "Hepi browser extension",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "e2e": "node tests/e2e/run.mjs",
+    "icons": "node scripts/icons.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}

@@ -1,0 +1,80 @@
+// Local storage helpers. Everything stays in the browser on the user's computer.
+import {
+  DEFAULT_SETTINGS,
+  EMPTY_PROFILE,
+  type LogEntry,
+  type Profile,
+  type SavedAnswer,
+  type Settings,
+} from "./types";
+
+const LOG_LIMIT = 500;
+
+export async function getSettings(): Promise<Settings> {
+  const { settings } = await chrome.storage.local.get("settings");
+  return { ...DEFAULT_SETTINGS, ...((settings as Partial<Settings>) ?? {}) };
+}
+
+export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
+  const next = { ...(await getSettings()), ...patch };
+  await chrome.storage.local.set({ settings: next });
+  return next;
+}
+
+export async function getProfile(): Promise<Profile> {
+  const { profile } = await chrome.storage.local.get("profile");
+  return { ...EMPTY_PROFILE, ...((profile as Partial<Profile>) ?? {}) };
+}
+
+export async function saveProfile(profile: Profile): Promise<void> {
+  await chrome.storage.local.set({ profile });
+}
+
+export async function getSavedAnswers(): Promise<SavedAnswer[]> {
+  const { savedAnswers } = await chrome.storage.local.get("savedAnswers");
+  return (savedAnswers as SavedAnswer[] | undefined) ?? [];
+}
+
+export async function saveAnswer(question: string, answer: string): Promise<void> {
+  const list = await getSavedAnswers();
+  const key = question.trim().toLowerCase();
+  const rest = list.filter((a) => a.question.trim().toLowerCase() !== key);
+  rest.push({ id: crypto.randomUUID(), question: question.trim(), answer: answer.trim(), savedAt: Date.now() });
+  await chrome.storage.local.set({ savedAnswers: rest });
+}
+
+export async function setSavedAnswers(list: SavedAnswer[]): Promise<void> {
+  await chrome.storage.local.set({ savedAnswers: list });
+}
+
+export async function getLog(): Promise<LogEntry[]> {
+  const { log } = await chrome.storage.local.get("log");
+  return (log as LogEntry[] | undefined) ?? [];
+}
+
+let logQueue: Promise<void> = Promise.resolve();
+
+export function appendLog(entry: Omit<LogEntry, "at">): Promise<void> {
+  // Serialise writes so concurrent appends don't overwrite each other.
+  logQueue = logQueue.then(async () => {
+    const log = await getLog();
+    log.push({ ...entry, at: Date.now() });
+    await chrome.storage.local.set({ log: log.slice(-LOG_LIMIT) });
+  });
+  return logQueue;
+}
+
+export async function clearLog(): Promise<void> {
+  await chrome.storage.local.set({ log: [] });
+}
+
+export async function exportAll(): Promise<string> {
+  const data = await chrome.storage.local.get(null);
+  // Never include the API key in an export.
+  if (data.settings) data.settings = { ...data.settings, apiKey: "" };
+  return JSON.stringify(data, null, 2);
+}
+
+export async function deleteAll(): Promise<void> {
+  await chrome.storage.local.clear();
+}

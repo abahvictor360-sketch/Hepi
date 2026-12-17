@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hepi settings</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <span class="logo" aria-hidden="true">H</span>
+    <div>
+      <h1>Hepi settings</h1>
+      <p class="muted">Everything here is stored only in this browser.</p>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav aria-label="Settings sections">
+      <a href="#start">Getting started</a>
+      <a href="#profile">My profile</a>
+      <a href="#answers">Saved answers</a>
+      <a href="#control">Control</a>
+      <a href="#log">Activity log</a>
+      <a href="#data">Your data</a>
+    </nav>
+
+    <main id="main">
+      <section id="start" aria-labelledby="start-h">
+        <h2 id="start-h">Getting started</h2>
+        <p class="muted">Hepi uses Claude to read pages and decide what to do. It needs your own Claude API key. You pay Anthropic directly for what you use, and Hepi shows an estimated cost for each task.</p>
+        <div class="field">
+          <label for="apiKey">Claude API key</label>
+          <div class="row">
+            <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />
+            <button type="button" class="btn" id="toggleKey" aria-pressed="false">Show</button>
+          </div>
+          <p class="hint">Create a key at console.anthropic.com under API keys. It is sent only to Anthropic.</p>
+        </div>
+        <div class="field">
+          <label for="model">AI model</label>
+          <select id="model"></select>
+        </div>
+        <div class="row">
+          <button type="button" class="btn primary" id="saveKey">Save</button>
+          <button type="button" class="btn" id="testKey">Test connection</button>
+          <span class="status" id="keyStatus" role="status"></span>
+        </div>
+        <div class="tips">
+          <h3>How to use Hepi</h3>
+          <ol>
+            <li>Fill in <a href="#profile">My profile</a> below, including your CV.</li>
+            <li>Open any page, for example a job application form.</li>
+            <li>Click the round <strong>H</strong> button in the corner, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>.</li>
+            <li>Choose <strong>Fill this form</strong>, or type what you want.</li>
+            <li>Press <strong>Stop</strong> or <kbd>Esc</kbd> at any time.</li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="profile" aria-labelledby="profile-h">
+        <h2 id="profile-h">My profile</h2>
+        <p class="muted">Hepi fills forms from this. It never makes up facts that aren't here.</p>
+        <form id="profileForm">
+          <div class="grid">
+            <div class="field"><label for="fullName">Full name</label><input id="fullName" autocomplete="name" /></div>
+            <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="email" /></div>
+            <div class="field"><label for="phone">Phone</label><input id="phone" type="tel" autocomplete="tel" /></div>
+            <div class="field"><label for="dateOfBirth">Date of birth <span class="opt">(optional)</span></label><input id="dateOfBirth" type="date" /></div>
+            <div class="field wide"><label for="address">Street address</label><input id="address" autocomplete="street-address" /></div>
+            <div class="field"><label for="city">City</label><input id="city" autocomplete="address-level2" /></div>
+            <div class="field"><label for="country">Country</label><input id="country" autocomplete="country-name" /></div>
+            <div class="field"><label for="nationality">Nationality <span class="opt">(optional)</span></label><input id="nationality" /></div>
+            <div class="field wide"><label for="links">Links <span class="opt">(one per line: LinkedIn, portfolio…)</span></label><textarea id="links" rows="2"></textarea></div>
+          </div>
+
+          <div class="field">
+            <label for="cvText">Your CV</label>
+            <textarea id="cvText" rows="12" placeholder="Paste your CV here: work history, education, skills, certificates…"></textarea>
+            <div class="row">
+              <label class="btn" for="cvFile">Read CV from a PDF…</label>
+              <input id="cvFile" type="file" accept="application/pdf" class="visually-hidden" />
+              <span class="status" id="cvStatus" role="status"></span>
+            </div>
+            <p class="hint">Reading a PDF sends it to Claude once to turn it into text. Check the result before saving.</p>
+          </div>
+
+          <div class="grid">
+            <div class="field">
+              <label for="tone">Writing tone</label>
+              <select id="tone"><option value="formal">Formal</option><option value="friendly">Friendly</option></select>
+            </div>
+            <div class="field">
+              <label for="answerLength">Answer length</label>
+              <select id="answerLength"><option value="short">Short</option><option value="medium">Medium</option><option value="long">Long</option></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="extraNotes">Anything else Hepi should know <span class="opt">(optional)</span></label>
+            <textarea id="extraNotes" rows="3" placeholder="e.g. Notice period is 1 month. Open to relocating. Expected salary…"></textarea>
+          </div>
+          <div class="row">
+            <button type="submit" class="btn primary">Save profile</button>
+            <span class="status" id="profileStatus" role="status"></span>
+          </div>
+        </form>
+      </section>
+
+      <section id="answers" aria-labelledby="answers-h">
+        <h2 id="answers-h">Saved answers</h2>
+        <p class="muted">When you answer one of Hepi's questions and tick "Remember", it's saved here and reused next time.</p>
+        <ul id="answerList" class="list"></ul>
+        <form id="answerForm" class="grid">
+          <div class="field"><label for="newQ">Question</label><input id="newQ" placeholder="e.g. Expected salary" /></div>
+          <div class="field"><label for="newA">Answer</label><input id="newA" /></div>
+          <div class="row"><button type="submit" class="btn">Add answer</button></div>
+        </form>
+      </section>
+
+      <section id="control" aria-labelledby="control-h">
+        <h2 id="control-h">Control</h2>
+        <fieldset class="field">
+          <legend>Control mode</legend>
+          <label class="choice"><input type="radio" name="mode" value="watch" /> <span><strong>Watch</strong>: Hepi only reads and explains. No actions.</span></label>
+          <label class="choice"><input type="radio" name="mode" value="confirm" /> <span><strong>Confirm</strong> (recommended): Hepi fills fields and moves between steps, and asks before other clicks.</span></label>
+          <label class="choice"><input type="radio" name="mode" value="auto" /> <span><strong>Auto</strong>: Hepi works on its own, but still asks before submitting, paying, deleting, sending or agreeing to terms.</span></label>
+        </fieldset>
+        <div class="field">
+          <label for="disabledSites">Sites where Hepi stays hidden <span class="opt">(one per line, e.g. mybank.com)</span></label>
+          <textarea id="disabledSites" rows="3"></textarea>
+        </div>
+        <div class="row">
+          <button type="button" class="btn primary" id="saveControl">Save</button>
+          <span class="status" id="controlStatus" role="status"></span>
+        </div>
+        <p class="hint">Some websites don't allow automation in their terms, even when you run it yourself. Use Hepi one task at a time, as your own helper.</p>
+      </section>
+
+      <section id="log" aria-labelledby="log-h">
+        <h2 id="log-h">Activity log</h2>
+        <p class="muted">Everything Hepi saw and did, newest first (last 500 entries).</p>
+        <div class="row"><button type="button" class="btn" id="refreshLog">Refresh</button><button type="button" class="btn" id="clearLog">Clear log</button></div>
+        <ol id="logList" class="log" reversed></ol>
+      </section>
+
+      <section id="data" aria-labelledby="data-h">
+        <h2 id="data-h">Your data</h2>
+        <p class="muted">Download a copy of your profile, answers and log (without your API key), or delete everything.</p>
+        <div class="row">
+          <button type="button" class="btn" id="exportData">Download my data</button>
+          <button type="button" class="btn danger" id="deleteData">Delete all Hepi data</button>
+          <span class="status" id="dataStatus" role="status"></span>
+        </div>
+        <details>
+          <summary>Advanced</summary>
+          <div class="field">
+            <label for="apiBaseUrl">API address <span class="opt">(leave empty; only for testing)</span></label>
+            <input id="apiBaseUrl" placeholder="https://api.anthropic.com" />
+          </div>
+          <button type="button" class="btn" id="saveAdvanced">Save</button>
+        </details>
+      </section>
+    </main>
+  </div>
+  <script src="options.js" type="module"></script>
+</body>
+</html>

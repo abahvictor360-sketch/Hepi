@@ -1,0 +1,524 @@
+// The Hepi overlay: a draggable bubble, the floating panel and the on-page focus ring.
+import type { ControlMode, FilledField, NeedsYou, StepItem, TaskView, ToBackground } from "../shared/types";
+import { IDLE_VIEW } from "../shared/types";
+import { ICONS } from "./icons";
+import { PANEL_CSS } from "./panel.css";
+import { HEPI_HOST_ID } from "./snapshot";
+import { Spring, project } from "./spring";
+
+const BUBBLE = 48;
+const EDGE = 16;
+const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+export class Panel {
+  private host: HTMLDivElement;
+  private shadow: ShadowRoot;
+  private bubble!: HTMLButtonElement;
+  private panel!: HTMLDivElement;
+  private body!: HTMLDivElement;
+  private composer!: HTMLInputElement;
+  private sendBtn!: HTMLButtonElement;
+  private footer!: HTMLDivElement;
+  private modeSelect!: HTMLSelectElement;
+  private livePolite!: HTMLDivElement;
+  private liveAssertive!: HTMLDivElement;
+  private ring!: HTMLDivElement;
+  private ringTarget: HTMLElement | null = null;
+
+  private view: TaskView = IDLE_VIEW;
+  private mode: ControlMode = "confirm";
+  private hasApiKey = true;
+  private isOpen = false;
+  private lastNeedId = "";
+  private lastAnnounced = "";
+
+  private sx: Spring;
+  private sy: Spring;
+  private raf = 0;
+  private lastT = 0;
+
+  constructor(private send: (msg: ToBackground) => void) {
+    this.host = document.createElement("div");
+    this.host.id = HEPI_HOST_ID;
+    this.shadow = this.host.attachShadow({ mode: "open" });
+    const start = this.loadPosition();
+    this.sx = new Spring(start.x, { response: 0.4 });
+    this.sy = new Spring(start.y, { response: 0.4 });
+    this.build();
+    (document.body ?? document.documentElement).appendChild(this.host);
+    this.applyPosition();
+    addEventListener("resize", () => this.snapToEdge(0, 0, false));
+    addEventListener("scroll", () => this.placeRing(), { passive: true, capture: true });
+  }
+
+  // ---------- Build ----------
+
+  private build() {
+    const style = document.createElement("style");
+    style.textContent = PANEL_CSS;
+    const root = document.createElement("div");
+    root.className = "root";
+    root.innerHTML = `
+      <div class="ring" aria-hidden="true"><span class="chip"></span></div>
+      <section class="panel" role="complementary" aria-label="Hepi assistant">
+        <div class="header">
+          <span class="logo" aria-hidden="true">H</span>
+          <span class="title">Hepi</span>
+          <label class="sr-only" for="hepi-mode">Control mode</label>
+          <select class="mode" id="hepi-mode" title="Control mode">
+            <option value="watch">Watch</option>
+            <option value="confirm">Confirm</option>
+            <option value="auto">Auto</option>
+          </select>
+          <button class="icon-btn" data-act="settings" aria-label="Open Hepi settings" title="Settings">${ICONS.settings}</button>
+          <button class="icon-btn" data-act="minimise" aria-label="Minimise Hepi" title="Minimise">${ICONS.minimise}</button>
+        </div>
+        <div class="body"></div>
+        <form class="composer">
+          <label class="sr-only" for="hepi-input">Message Hepi</label>
+          <input class="input" id="hepi-input" autocomplete="off" placeholder="Tell Hepi what to do…" />
+          <button class="btn primary" type="submit" aria-label="Send">${ICONS.send}</button>
+        </form>
+        <div class="footer"></div>
+        <div class="sr-only" aria-live="polite"></div>
+        <div class="sr-only" aria-live="assertive"></div>
+      </section>
+      <button class="bubble" aria-label="Open Hepi assistant" aria-expanded="false">H<span class="badge"></span></button>
+    `;
+    this.shadow.append(style, root);
+
+    const $ = <T extends Element>(sel: string) => root.querySelector(sel) as T;
+    this.ring = $(".ring");
+    this.panel = $(".panel");
+    this.body = $(".body");
+    this.bubble = $(".bubble");
+    this.composer = $("#hepi-input");
+    this.sendBtn = $(".composer button");
+    this.footer = $(".footer");
+    this.modeSelect = $("select.mode");
+    const lives = root.querySelectorAll<HTMLDivElement>("[aria-live]");
+    this.livePolite = lives[0];
+    this.liveAssertive = lives[1];
+
+    this.modeSelect.addEventListener("change", () => this.send({ type: "setMode", mode: this.modeSelect.value as ControlMode }));
+    $<HTMLFormElement>(".composer").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = this.composer.value.trim();
+      if (!text) return;
+      this.composer.value = "";
+      this.startTask(text);
+    });
+    root.addEventListener("click", (e) => this.onClick(e));
+    this.setupDrag();
+
+    // Esc stops a running task. Only while Hepi is working, so normal Esc keeps working on sites.
+    addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape" && (this.view.status === "running" || this.view.status === "waiting")) {
+          this.send({ type: "stop" });
+        }
+      },
+      true,
+    );
+  }
+
+  // ---------- Public ----------
+
+  toggle(force?: boolean) {
+    const open = force ?? !this.isOpen;
+    this.isOpen = open;
+    this.panel.classList.toggle("open", open);
+    this.bubble.setAttribute("aria-expanded", String(open));
+    this.bubble.setAttribute("aria-label", open ? "Close Hepi assistant" : "Open Hepi assistant");
+    this.placePanel();
+    if (open) setTimeout(() => this.focusBest(), 50);
+  }
+
+  render(view: TaskView, mode: ControlMode, hasApiKey: boolean) {
+    const wasNeed = this.view.needsYou?.id;
+    this.view = view;
+    this.mode = mode;
+    this.hasApiKey = hasApiKey;
+    this.modeSelect.value = mode;
+
+    const busy = view.status === "running" || view.status === "waiting";
+    this.bubble.classList.toggle("working", view.status === "running");
+    this.bubble.classList.toggle("attention", !!view.needsYou);
+
+    // Keep the user's typing in an answer box across re-renders.
+    const answerBox = this.shadow.querySelector<HTMLInputElement | HTMLTextAreaElement>("#hepi-answer");
+    const keepAnswer = answerBox && view.needsYou?.id === wasNeed ? answerBox.value : "";
+
+    this.body.innerHTML = [
+      !hasApiKey ? this.setupNotice() : "",
+      view.status === "idle" && hasApiKey ? this.idleBlock() : "",
+      view.status !== "idle" ? this.taskBlock(view) : "",
+      view.needsYou ? this.needsBlock(view.needsYou) : "",
+      view.steps.length ? this.stepsBlock(view.steps) : "",
+      view.chat.length ? this.chatBlock() : "",
+      view.error ? `<p class="error" role="alert">${esc(view.error)}</p>` : "",
+    ].join("");
+
+    const newAnswer = this.shadow.querySelector<HTMLInputElement | HTMLTextAreaElement>("#hepi-answer");
+    if (newAnswer && keepAnswer) newAnswer.value = keepAnswer;
+
+    this.composer.disabled = busy || !hasApiKey;
+    this.sendBtn.disabled = busy || !hasApiKey;
+    this.composer.placeholder = busy ? "Hepi is working… press Stop or Esc to stop" : "Tell Hepi what to do…";
+
+    this.footer.innerHTML = `
+      ${busy ? `<button class="btn danger" data-act="stop">${ICONS.stop}Stop</button>` : `<span>${modeHint(mode)}</span>`}
+      <span>${view.costUsd > 0 ? `≈ $${view.costUsd.toFixed(view.costUsd < 0.1 ? 3 : 2)}` : ""}
+      <button class="btn link" data-act="log">Log</button></span>`;
+
+    // Announcements for screen readers.
+    if (view.thinking && view.thinking !== this.lastAnnounced) {
+      this.livePolite.textContent = view.thinking;
+      this.lastAnnounced = view.thinking;
+    }
+    if (view.needsYou && view.needsYou.id !== this.lastNeedId) {
+      this.lastNeedId = view.needsYou.id;
+      this.liveAssertive.textContent = `Hepi needs you: ${needText(view.needsYou)}`;
+      if (!this.isOpen) this.toggle(true);
+      setTimeout(() => this.focusBest(), 50);
+    }
+    if (!view.needsYou) this.lastNeedId = "";
+    this.placePanel();
+  }
+
+  highlight(el: HTMLElement | null, label: string) {
+    this.ringTarget = el;
+    const chip = this.ring.querySelector(".chip")!;
+    chip.textContent = label;
+    this.ring.classList.toggle("show", !!el && !!label);
+    this.placeRing();
+  }
+
+  // ---------- Blocks ----------
+
+  private setupNotice() {
+    return `<div class="notice"><strong>Welcome to Hepi.</strong> Add your Claude API key and your profile in Settings to start.
+      <div class="quick" style="margin-top:8px"><button class="btn primary" data-act="settings">${ICONS.settings}Open settings</button></div></div>`;
+  }
+
+  private idleBlock() {
+    return `<div class="notice">Hi! I can fill in forms and do tasks on this page. You stay in control: I'll ask before anything important.</div>
+      <div class="quick">
+        <button class="btn primary" data-goal="Fill in this form for me using my profile. Go through every page, but stop before the final submit so I can review it.">${ICONS.form}Fill this form</button>
+        <button class="btn" data-goal="What is on this page? Give me a short summary of what I can do here.">${ICONS.eye}What's on this page?</button>
+      </div>`;
+  }
+
+  private taskBlock(v: TaskView) {
+    const done = v.steps.filter((s) => s.status === "done").length;
+    const total = v.steps.length;
+    const running = v.status === "running";
+    const statusText: Record<string, string> = {
+      running: v.thinking || "Working…",
+      waiting: "Waiting for you",
+      done: "Done",
+      stopped: "Stopped",
+      error: "Something went wrong",
+    };
+    return `<div>
+      <div class="task-title">${esc(v.goal.length > 90 ? v.goal.slice(0, 89) + "…" : v.goal)}</div>
+      <div class="task-sub"><span>${esc(statusText[v.status] ?? "")}</span><span>${v.pageCount > 1 ? `Page ${v.pageCount}` : ""}${total ? ` · ${done}/${total} steps` : ""}</span></div>
+      ${running ? `<div class="progress indeterminate" role="progressbar" aria-label="Hepi is working"><i></i></div>` : ""}
+      ${v.status === "done" || v.status === "stopped" || v.status === "error" ? `<div class="quick" style="margin-top:8px"><button class="btn" data-act="new">New task</button></div>` : ""}
+    </div>`;
+  }
+
+  private needsBlock(n: NeedsYou) {
+    const eyebrow = `<div class="eyebrow">${ICONS.attention}Needs you</div>`;
+    switch (n.kind) {
+      case "question":
+        return `<div class="card" role="group" aria-label="Hepi has a question">${eyebrow}
+          <label class="q" for="hepi-answer">${esc(n.question)}</label>
+          <textarea class="input" id="hepi-answer" rows="2"></textarea>
+          <div class="row"><button class="btn attention" data-act="answer" data-id="${n.id}">Answer</button>
+          <button class="btn" data-act="skip" data-id="${n.id}">Skip this</button></div>
+          <label class="remember"><input type="checkbox" id="hepi-remember" checked /> Remember this answer for next time</label>
+        </div>`;
+      case "approval":
+        return `<div class="card" role="alertdialog" aria-label="Approve action">${eyebrow}
+          <div class="q">${esc(n.title)}</div>
+          ${n.detail ? `<div class="detail">${esc(n.detail)}</div>` : ""}
+          ${n.review?.length ? this.reviewBlock(n.review) : ""}
+          <div class="row"><button class="btn attention" data-act="approve" data-id="${n.id}">Approve</button>
+          <button class="btn" data-act="deny" data-id="${n.id}">Not now</button></div>
+        </div>`;
+      case "upload":
+        return `<div class="card" role="group" aria-label="File needed">${eyebrow}
+          <div class="q">Please attach: ${esc(n.what)}</div>
+          <div class="detail">Use the highlighted field on the page, then press Done.</div>
+          <div class="row"><button class="btn attention" data-act="continue" data-id="${n.id}">Done</button>
+          <button class="btn" data-act="skip" data-id="${n.id}">Skip</button></div>
+        </div>`;
+      case "handover":
+        return `<div class="card" role="group" aria-label="Your turn">${eyebrow}
+          <div class="q">Your turn</div>
+          <div class="detail">${esc(n.reason)}</div>
+          <div class="row"><button class="btn attention" data-act="continue" data-id="${n.id}">Continue</button></div>
+        </div>`;
+    }
+  }
+
+  private reviewBlock(fields: FilledField[]) {
+    const pages = new Map<string, FilledField[]>();
+    for (const f of fields) pages.set(f.page, [...(pages.get(f.page) ?? []), f]);
+    let html = `<div class="review" tabindex="0" aria-label="Review what Hepi filled in">`;
+    for (const [page, list] of pages) {
+      html += `<h4>${esc(page)}</h4><dl>`;
+      for (const f of list) {
+        html += `<dt>${esc(f.label)}</dt><dd>${esc(f.value)}${f.aiWritten ? `<span class="ai">Written by Hepi, check it</span>` : ""}</dd>`;
+      }
+      html += `</dl>`;
+    }
+    html += `</div><div class="detail">You can still edit anything on the page before approving.</div>`;
+    return html;
+  }
+
+  private stepsBlock(steps: StepItem[]) {
+    const recent = steps.slice(-12);
+    const word: Record<string, string> = { done: "Done", working: "Working", waiting: "Waiting", failed: "Failed", skipped: "Skipped" };
+    return `<ul class="steps" aria-label="Steps">${recent
+      .map(
+        (s) => `<li class="step ${s.status}"><span class="icon" title="${word[s.status]}">${ICONS[s.status]}</span>
+        <span><span class="sr-only">${word[s.status]}: </span><span class="label">${esc(s.label)}</span>${s.aiWritten ? `<span class="tag">written by Hepi</span>` : ""}
+        ${s.detail ? `<div class="detail">${esc(s.detail.length > 160 ? s.detail.slice(0, 159) + "…" : s.detail)}</div>` : ""}</span></li>`,
+      )
+      .join("")}</ul>`;
+  }
+
+  private chatBlock() {
+    return `<div class="chat">${this.view.chat
+      .slice(-6)
+      .map((c) => `<div class="msg ${c.from}">${esc(c.text)}</div>`)
+      .join("")}</div>`;
+  }
+
+  // ---------- Events ----------
+
+  private startTask(goal: string) {
+    this.send({ type: "start", goal });
+  }
+
+  private onClick(e: Event) {
+    const t = (e.target as HTMLElement).closest<HTMLElement>("[data-act], [data-goal]");
+    if (!t) return;
+    const goal = t.dataset.goal;
+    if (goal) return this.startTask(goal);
+    const id = t.dataset.id ?? "";
+    switch (t.dataset.act) {
+      case "minimise":
+        return this.toggle(false);
+      case "settings":
+        return this.send({ type: "openSettings" });
+      case "log":
+        return this.send({ type: "openSettings", section: "log" });
+      case "stop":
+        return this.send({ type: "stop" });
+      case "new":
+        return this.send({ type: "stop" }), this.composer.focus();
+      case "answer": {
+        const box = this.shadow.querySelector<HTMLTextAreaElement>("#hepi-answer");
+        const remember = this.shadow.querySelector<HTMLInputElement>("#hepi-remember")?.checked ?? false;
+        const answer = box?.value.trim() ?? "";
+        if (!answer) return box?.focus();
+        return this.send({ type: "reply", needId: id, answer, remember });
+      }
+      case "skip":
+        return this.send({ type: "reply", needId: id, answer: "", remember: false });
+      case "approve":
+        return this.send({ type: "approve", needId: id, approved: true });
+      case "deny":
+        return this.send({ type: "approve", needId: id, approved: false });
+      case "continue":
+        return this.send({ type: "continue", needId: id });
+    }
+  }
+
+  private focusBest() {
+    const target =
+      this.shadow.querySelector<HTMLElement>("#hepi-answer") ??
+      this.shadow.querySelector<HTMLElement>(".card .btn.attention") ??
+      (!this.composer.disabled ? this.composer : null);
+    target?.focus();
+  }
+
+  // ---------- Bubble dragging with springs ----------
+
+  private setupDrag() {
+    const b = this.bubble;
+    let dragging = false;
+    let moved = false;
+    let grabX = 0;
+    let grabY = 0;
+    let history: { x: number; y: number; t: number }[] = [];
+
+    b.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      b.setPointerCapture(e.pointerId);
+      b.classList.add("pressed"); // feedback on press, not on release
+      dragging = true;
+      moved = false;
+      // Grab from the current on-screen value (interrupts any running spring).
+      this.sx.jump(this.sx.value);
+      this.sy.jump(this.sy.value);
+      grabX = e.clientX - this.sx.value;
+      grabY = e.clientY - this.sy.value;
+      history = [{ x: e.clientX, y: e.clientY, t: e.timeStamp }];
+    });
+    b.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const x = e.clientX - grabX;
+      const y = e.clientY - grabY;
+      if (!moved && Math.hypot(x - this.sx.value, y - this.sy.value) < 4) return;
+      moved = true;
+      this.sx.jump(x);
+      this.sy.jump(y);
+      this.applyPosition();
+      history.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+      if (history.length > 6) history.shift();
+    });
+    const end = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      b.classList.remove("pressed");
+      if (!moved) {
+        this.toggle();
+        return;
+      }
+      const first = history[0];
+      const last = history[history.length - 1];
+      const dt = Math.max(1, last.t - first.t);
+      const vx = ((last.x - first.x) / dt) * 1000;
+      const vy = ((last.y - first.y) / dt) * 1000;
+      this.snapToEdge(vx, vy, true);
+      e.preventDefault();
+    };
+    b.addEventListener("pointerup", end);
+    b.addEventListener("pointercancel", end);
+    b.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        this.toggle();
+      }
+    });
+  }
+
+  private snapToEdge(vx: number, vy: number, animate: boolean) {
+    const w = innerWidth;
+    const h = innerHeight;
+    const px = project(this.sx.value, vx);
+    const py = project(this.sy.value, vy);
+    const left = px + BUBBLE / 2 < w / 2;
+    const tx = left ? EDGE : w - BUBBLE - EDGE;
+    const ty = Math.min(Math.max(py, EDGE), h - BUBBLE - EDGE);
+    if (!animate || reduceMotion()) {
+      this.sx.jump(tx);
+      this.sy.jump(ty);
+      this.applyPosition();
+    } else {
+      this.sx.setTarget(tx, vx);
+      this.sy.setTarget(ty, vy);
+      this.animate();
+    }
+    this.savePosition(tx, ty);
+  }
+
+  private animate() {
+    cancelAnimationFrame(this.raf);
+    this.lastT = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.064, (now - this.lastT) / 1000);
+      this.lastT = now;
+      const a = this.sx.step(dt);
+      const b = this.sy.step(dt);
+      this.applyPosition();
+      if (a || b) this.raf = requestAnimationFrame(tick);
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+
+  private applyPosition() {
+    this.bubble.style.transform = `translate(${this.sx.value}px, ${this.sy.value}px)`;
+    this.placePanel();
+  }
+
+  private placePanel() {
+    if (!this.panel) return;
+    const w = Math.min(360, innerWidth - 24);
+    const onLeft = this.sx.value + BUBBLE / 2 < innerWidth / 2;
+    const x = onLeft ? EDGE : innerWidth - w - EDGE;
+    const panelH = this.panel.offsetHeight || 400;
+    // Sit above the bubble if there's room, otherwise below it.
+    let y = this.sy.value - panelH - 12;
+    if (y < EDGE) y = Math.min(this.sy.value + BUBBLE + 12, innerHeight - panelH - EDGE);
+    y = Math.max(EDGE, y);
+    this.panel.style.left = `${x}px`;
+    this.panel.style.top = `${y}px`;
+  }
+
+  private placeRing() {
+    const el = this.ringTarget;
+    if (!el || !el.isConnected) {
+      this.ring.classList.remove("show");
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    const pad = 4;
+    Object.assign(this.ring.style, {
+      left: `${r.left - pad}px`,
+      top: `${r.top - pad}px`,
+      width: `${r.width + pad * 2}px`,
+      height: `${r.height + pad * 2}px`,
+    });
+    this.ring.classList.toggle("below", r.top < 40);
+  }
+
+  private loadPosition(): { x: number; y: number } {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem("hepi-bubble") ?? "null");
+      if (saved && typeof saved.side === "string") {
+        return {
+          x: saved.side === "left" ? EDGE : innerWidth - BUBBLE - EDGE,
+          y: Math.min(Math.max(saved.y, EDGE), innerHeight - BUBBLE - EDGE),
+        };
+      }
+    } catch {
+      /* ignore */
+    }
+    return { x: innerWidth - BUBBLE - EDGE, y: innerHeight - BUBBLE - EDGE * 2 };
+  }
+
+  private savePosition(x: number, y: number) {
+    try {
+      sessionStorage.setItem("hepi-bubble", JSON.stringify({ side: x < innerWidth / 2 ? "left" : "right", y }));
+    } catch {
+      /* some sites block storage */
+    }
+  }
+}
+
+function modeHint(mode: ControlMode) {
+  return mode === "watch" ? "Watch: Hepi only reads" : mode === "confirm" ? "Confirm: asks before clicks" : "Auto: asks before important actions";
+}
+
+function needText(n: NeedsYou) {
+  switch (n.kind) {
+    case "question":
+      return n.question;
+    case "approval":
+      return n.title;
+    case "upload":
+      return `please attach ${n.what}`;
+    case "handover":
+      return n.reason;
+  }
+}

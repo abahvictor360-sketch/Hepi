@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Hepi",
+  "version": "0.1.0",
+  "description": "Your AI assistant on top of any page. Fills in forms and does tasks for you, and asks before anything important.",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_title": "Hepi (Alt+Shift+H)", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "run_at": "document_idle" }
+  ],
+  "options_page": "options.html",
+  "permissions": ["storage"],
+  "host_permissions": ["https://api.anthropic.com/*"],
+  "commands": {
+    "toggle-panel": {
+      "suggested_key": { "default": "Alt+Shift+H" },
+      "description": "Open or close the Hepi panel"
+    }
+  }
+}
