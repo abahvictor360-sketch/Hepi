@@ -2,7 +2,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { snapshotToText } from "../shared/format";
 import { checkAction } from "../shared/safety";
-import { appendLog, getDocuments, getProfile, getSavedAnswers, getSettings, saveAnswer } from "../shared/storage";
+import { appendLog, getDocuments, getProfile, getSavedAnswers, getSettings, getSiteNotes, saveAnswer, setSiteNotes } from "../shared/storage";
+import { checkNote, notesText, withNote } from "../shared/notes";
 import type { ControlMode, FilledField, NeedsYou, PageAction, PageSnapshot, StepItem, TaskView } from "../shared/types";
 import { SYSTEM_PROMPT, TOOLS, costOf, makeClient, profileText, supportsFallbacks } from "./ai";
 import { PageGone, page, splitId, waitForTab } from "./tabs";
@@ -84,7 +85,7 @@ export class Task {
     try {
       if (!settings.apiKey) throw new Error("Add your Claude API key in Hepi settings first.");
       const client = makeClient(settings);
-      const [profile, answers, documents] = await Promise.all([getProfile(), getSavedAnswers(), getDocuments()]);
+      const [profile, answers, documents, notes] = await Promise.all([getProfile(), getSavedAnswers(), getDocuments(), getSiteNotes()]);
 
       await this.log("task", `Started: ${this.view.goal}`);
       let snap = await this.observe();
@@ -96,6 +97,7 @@ export class Task {
             type: "text",
             text:
               `${profileText(profile, answers, documents)}\n` +
+              notesText(notes, snap.url) +
               `Control mode: ${this.getMode()}.\n` +
               `<page>\n${snapshotToText(snap)}\n</page>\n\n` +
               `My request: ${this.view.goal}`,
@@ -356,6 +358,14 @@ export class Task {
         await this.log("action", res.message);
         if (res.ok) this.recordFill(label, `📎 ${doc.name}`, false);
         return { result: res.ok ? ok(use, res.message) : err(use, res.message), acted: true };
+      }
+
+      case "remember_site_note": {
+        const checked = checkNote(String(input.note ?? ""), await getProfile());
+        if ("error" in checked) return { result: err(use, checked.error) };
+        await setSiteNotes(withNote(await getSiteNotes(), this.host, checked.text));
+        await this.log("ai", `Saved a site note: ${checked.text}`);
+        return { result: ok(use, "Saved.") };
       }
 
       case "request_upload": {

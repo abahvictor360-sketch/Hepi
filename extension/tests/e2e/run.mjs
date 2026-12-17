@@ -163,10 +163,13 @@ try {
   step("Guide me summarised the page and suggested next steps, then turned off");
 
   // Saved answer + log stored locally.
-  const stored = await sw.evaluate(() => chrome.storage.local.get(["savedAnswers", "log"]));
+  const stored = await sw.evaluate(() => chrome.storage.local.get(["savedAnswers", "log", "siteNotes"]));
+  assert.equal(stored.siteNotes?.length, 1);
+  assert.equal(stored.siteNotes[0].host, new URL(site.url).host);
+  assert.match(stored.siteNotes[0].text, /searchable dropdown/);
   assert.equal(stored.savedAnswers?.[0]?.answer, "₦450,000 per month");
   assert.ok(stored.log.length > 5);
-  step("answer remembered and activity logged");
+  step("answer remembered, site note saved and activity logged");
 
   // Requests: correct headers, model and safety settings.
   const first = claude.requests[0];
@@ -224,9 +227,11 @@ try {
     assert.equal(fu.searchParams.get("country"), "Nigeria");
     assert.equal(new URL(embedPage.url()).pathname, "/embed.html", "outer page stays put");
     await embedPage.screenshot({ path: `${shots}/8-embedded.png` });
+    const lastTask = [...claude.requests].reverse().find((r) => !r.body.output_config?.format);
+    assert.match(lastTask.body.messages[0].content[0].text, /<site_notes site="127\.0\.0\.1:\d+">\n- Country is a searchable dropdown/);
     await ep.locator("button", { hasText: "Stop" }).first().click();
     await embedPage.close();
-    step("filled a form embedded from another site and clicked Next inside it");
+    step("filled a form embedded from another site, using the site note saved earlier");
   }
 
   // Settings page renders and passes axe too.
@@ -234,6 +239,7 @@ try {
   await opts.goto(optionsUrl);
   await opts.locator("#fullName").waitFor();
   assert.equal(await opts.locator("#fullName").inputValue(), "Ada Obi");
+  await opts.locator("#noteList li", { hasText: "searchable dropdown" }).waitFor();
   await opts.addScriptTag({ path: axePath });
   const optViolations = await opts.evaluate(async () => {
     // eslint-disable-next-line no-undef

@@ -117,6 +117,7 @@ export interface SnapshotElement {
   submitLike?: boolean; // button of type=submit
   href?: string;
   frameUrl?: string; // set for elements inside an embedded frame
+  hint?: string; // how to fill it, e.g. "searchable dropdown" or "date"
 }
 
 export type Blocker = "captcha" | "login" | "payment";

@@ -24,6 +24,7 @@ export function snapshotToText(s: PageSnapshot): string {
     if (e.sensitive) parts.push("SENSITIVE(do not fill)");
     if (e.submitLike) parts.push("submit");
     if (e.maxLength) parts.push(`max=${e.maxLength}`);
+    if (e.hint) parts.push(`(${e.hint})`);
     if (e.placeholder && e.placeholder !== e.label) parts.push(`placeholder="${e.placeholder}"`);
     if (e.checked !== undefined) parts.push(e.checked ? "checked" : "unchecked");
     if (e.value) parts.push(`value="${e.value}"`);

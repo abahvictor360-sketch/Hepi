@@ -459,11 +459,12 @@ hepi/
 | **M4: Profile** | "My Profile" page and CV upload with extraction | ✅ Done (paste CV, or read it from a PDF) |
 | **M5: Forms** | Multi-page form filling, written answers, final review screen | ✅ Done |
 | **M6: Safety** | Control modes, always-confirm list, CAPTCHA/login/payment detection, activity log | ✅ Done |
-| **M7: Memory** | Saved answers, preferences, site notes | 🟡 Saved answers and writing preferences done; site notes not yet |
+| **M7: Memory** | Saved answers, preferences, site notes | ✅ Done (site notes checked in code for personal details) |
 | **M8: Polish** | Tests on sample forms, error handling, user guide | 🟡 Unit and end-to-end tests, axe checks, user guide and embedded (iframe) forms done; live-API testing next |
 | **M9: Documents** | Upload CV, resume, cover letter, certificates; Hepi reads them and attaches them to upload fields | ✅ Done (PDF via Claude, .docx and .txt in the browser) |
 | **M10: Guide me** | Watch the page, explain it, predict what happens next, suggest what to do ("Show me" / "Do it") | ✅ Done (rate-limited, auto-pauses, advice only) |
 | **M11: Brand** | Logo and icon set (`brand/`) | ✅ Done |
+| **M12: Widgets and packaging** | Custom searchable dropdowns, date/time formats, zip package | ✅ Done |
 
 ### Phase 2: Hepi Desktop
 Always-on-top app, screen control, bridge to the extension.

@@ -180,6 +180,25 @@ function isSensitive(el: HTMLElement): boolean {
   return false;
 }
 
+/** True for text inputs that open a list of choices as you type (React-Select, MUI Autocomplete, etc.). */
+export function isComboInput(el: HTMLElement): boolean {
+  return (
+    el instanceof HTMLInputElement &&
+    (el.getAttribute("role") === "combobox" || ["list", "both"].includes(el.getAttribute("aria-autocomplete") ?? ""))
+  );
+}
+
+function hintFor(el: HTMLElement, kind: ElementKind): string {
+  if (isComboInput(el) || (kind === "select" && !(el instanceof HTMLSelectElement))) return "searchable dropdown: use select_option";
+  if (el instanceof HTMLInputElement) {
+    if (el.type === "date") return "date";
+    if (el.type === "month") return "month";
+    if (el.type === "time") return "time";
+    if (el.type === "datetime-local") return "date and time";
+  }
+  return "";
+}
+
 export function describeElement(el: HTMLElement): SnapshotElement {
   const kind = kindOf(el);
   const out: SnapshotElement = { id: idFor(el), kind, label: labelFor(el) };
@@ -222,6 +241,8 @@ export function describeElement(el: HTMLElement): SnapshotElement {
   } else if (kind === "editable") {
     out.value = clean(el.textContent, 1500);
   }
+  const hint = hintFor(el, kind);
+  if (hint) out.hint = hint;
   if (kind === "select" && !(el instanceof HTMLSelectElement)) {
     out.value = clean((el as HTMLElement).textContent, 80);
   }

@@ -9,6 +9,8 @@ import {
   getProfile,
   getDocuments,
   getSavedAnswers,
+  getSiteNotes,
+  setSiteNotes,
   getSettings,
   saveAnswer,
   saveProfile,
@@ -49,7 +51,36 @@ async function load() {
 
   await renderAnswers();
   await renderDocuments();
+  await renderNotes();
   await renderLog();
+}
+
+async function renderNotes() {
+  const notes = await getSiteNotes();
+  const ul = $<HTMLUListElement>("noteList");
+  ul.innerHTML = "";
+  for (const n of [...notes].sort((a, b) => a.host.localeCompare(b.host) || a.savedAt - b.savedAt)) {
+    const li = document.createElement("li");
+    const text = document.createElement("div");
+    const host = document.createElement("div");
+    host.className = "q";
+    host.textContent = n.host;
+    const body = document.createElement("div");
+    body.className = "a";
+    body.textContent = n.text;
+    text.append(host, body);
+    const del = document.createElement("button");
+    del.className = "btn";
+    del.type = "button";
+    del.textContent = "Delete";
+    del.setAttribute("aria-label", `Delete site note for ${n.host}: ${n.text}`);
+    del.onclick = async () => {
+      await setSiteNotes((await getSiteNotes()).filter((x) => x.id !== n.id));
+      await renderNotes();
+    };
+    li.append(text, del);
+    ul.append(li);
+  }
 }
 
 async function renderDocuments() {

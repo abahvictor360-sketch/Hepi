@@ -5,3 +5,7 @@ input[type=radio], input[type=checkbox] { width: auto; }
 .radio label, .check label { display: inline; font-weight: normal; }
 button { margin-top: 20px; font: inherit; padding: 8px 18px; background: #333; color: #fff; border: 0; }
 .steps { color: #777; }
+.combo { position: relative; }
+.combo ul { list-style: none; margin: 0; padding: 4px 0; border: 1px solid #999; background: #fff; position: absolute; width: 100%; z-index: 1; }
+.combo li { padding: 6px 10px; cursor: pointer; }
+.combo li:hover { background: #eef; }

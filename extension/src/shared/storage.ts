@@ -1,4 +1,5 @@
 // Local storage helpers. Everything stays in the browser on the user's computer.
+import type { SiteNote } from "./notes";
 import {
   DEFAULT_SETTINGS,
   EMPTY_PROFILE,
@@ -46,6 +47,15 @@ export async function saveAnswer(question: string, answer: string): Promise<void
 
 export async function setSavedAnswers(list: SavedAnswer[]): Promise<void> {
   await chrome.storage.local.set({ savedAnswers: list });
+}
+
+export async function getSiteNotes(): Promise<SiteNote[]> {
+  const { siteNotes } = await chrome.storage.local.get("siteNotes");
+  return (siteNotes as SiteNote[] | undefined) ?? [];
+}
+
+export async function setSiteNotes(siteNotes: SiteNote[]): Promise<void> {
+  await chrome.storage.local.set({ siteNotes });
 }
 
 export async function getDocuments(): Promise<StoredDocument[]> {

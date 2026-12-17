@@ -70,7 +70,8 @@ export const TOOLS: Anthropic.Beta.BetaTool[] = [
   },
   {
     name: "select_option",
-    description: "Choose an option in a dropdown (select). Give the option text as shown in the snapshot.",
+    description:
+      "Choose an option in a dropdown: a normal select, or a custom/searchable dropdown (marked 'searchable dropdown'). Hepi opens it, types if needed and clicks the matching choice in one step. Give the option text as the user would see it.",
     input_schema: {
       type: "object",
       properties: { element_id: id, option: { type: "string" } },
@@ -138,6 +139,18 @@ export const TOOLS: Anthropic.Beta.BetaTool[] = [
     strict: true,
   },
   {
+    name: "remember_site_note",
+    description:
+      "Save a short tip about how this website works, to make the next visit faster (e.g. 'Country is a searchable dropdown: type the name, then pick it' or 'The Next button is at the bottom; scroll first'). Only facts about the site, never about the user: no names, emails, numbers or answers.",
+    input_schema: {
+      type: "object",
+      properties: { note: { type: "string", description: "One sentence, under 200 characters." } },
+      required: ["note"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
     name: "request_upload",
     description: "Ask the user to attach a file to a file field themselves, when none of their saved documents fits.",
     input_schema: {
@@ -183,6 +196,8 @@ How to work:
 - If a field shows an error after you fill it, fix it once; if it still fails, ask the user.
 - Never fill fields marked SENSITIVE (passwords, card numbers). For CAPTCHAs, logins, passwords and payment details, use hand_over.
 - For file fields, use attach_document with the best saved document; if none fits, use request_upload.
+- Date and time fields (marked date/time) accept natural dates; Hepi converts them. Prefer YYYY-MM-DD when unsure.
+- <site_notes> are tips you saved on earlier visits; follow them. When you learn something non-obvious about how this site works that would help next time, save it with remember_site_note (at most one or two per task). Never put the user's details in a note.
 - Some forms are inside embedded frames; their element ids look like f3:e12. Treat them as part of the page.
 - When the form is complete and only the final submit remains, click the final submit/apply button. Hepi automatically shows the user a review and asks them to approve first. Never try to get around that.
 - If the user declines an action, don't try it again; finish with a summary.

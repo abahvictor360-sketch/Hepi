@@ -44,7 +44,13 @@ Many job sites show their application form inside a frame from another company (
 | Confirm (default) | Fills fields and clicks Next/Continue on its own; asks before other clicks. |
 | Auto | Works on its own, but still asks before submitting, paying, deleting, sending or agreeing to terms. |
 
-Always, in every mode: Hepi never types passwords or card details, never solves CAPTCHAs, and can't pick files for you. It hands those to you.
+Always, in every mode: Hepi never types passwords or card details and never solves CAPTCHAs. It hands those to you. It only attaches files you added under **My documents**; for anything else it asks you to pick the file.
+
+### Dropdowns and dates
+Hepi handles normal dropdowns and the custom "type to search" ones many sites use (the list appears as you type and you pick from it). It types, waits for the list and clicks the right choice in one step. Date and time fields get the format they need: "7 March 1995" becomes 1995-03-07. If a date is unclear, like 03/04/1995 (March or April?), Hepi won't guess; it asks.
+
+### Site notes
+When Hepi learns something about how a website works ("Country is a searchable dropdown", "scroll down to find Next"), it can save a short note and use it on your next visit. Notes are checked in code so they never contain your name, email, phone or other details. See and delete them in settings under **Site notes**.
 
 ## Develop
 
@@ -54,6 +60,7 @@ npm run typecheck  # TypeScript
 npm test           # unit tests (page reading, actions, safety rules, motion)
 npm run e2e        # end-to-end: loads the extension in Chromium and fills a 3-page
                    # job application against a scripted fake Claude API (no cost)
+npm run package    # build and zip to release/hepi-<version>.zip (for sharing or a store upload)
 ```
 
 The end-to-end test also runs an axe accessibility scan (WCAG 2.2 AA) on the panel in light and dark mode and on the settings page, and saves screenshots to `test-results/`.
@@ -84,6 +91,7 @@ src/
 
 - Frames inside frames (nested two levels or more) are read, but ones Chrome doesn't allow extensions into (for example `about:blank` frames written by script on some sites) may be missed.
 - Guide me screenshots the visible tab only while it's the active tab; otherwise it works from the page text.
-- Complex custom widgets (fancy date pickers, searchable dropdowns) may need a second try or your help.
+- Calendar-style date pickers that don't use a real date field, and drag-and-drop-only upload areas, may need your help.
+- Site notes are read for the site the task starts on.
 - If Chrome restarts the background worker in the middle of a task (rare), the task stops and you can start it again.
 - Not tested yet against a live Claude API key in this repository's test suite (the e2e test uses a scripted fake).

@@ -8,6 +8,39 @@
   <label for="email">Email address</label><input id="email" name="email" type="email" required>
   <label for="phone">Phone</label><input id="phone" name="phone" type="tel">
   <label for="country">Country</label>
-  <select id="country" name="country" required><option value="">Select…</option><option>Ghana</option><option>Kenya</option><option>Nigeria</option><option>United Kingdom</option></select>
+  <!-- A custom searchable dropdown, like React-Select: the list appears as you type. -->
+  <div class="combo">
+    <input id="country" role="combobox" aria-controls="country-list" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Start typing…" required>
+    <ul id="country-list" role="listbox" hidden></ul>
+    <input type="hidden" name="country" id="country-value">
+  </div>
   <button type="submit">Next</button>
-</form></main></body></html>
+</form></main>
+<script>
+  const all = ["Ghana", "Kenya", "Nigeria", "United Kingdom"];
+  const input = document.getElementById("country");
+  const list = document.getElementById("country-list");
+  const value = document.getElementById("country-value");
+  function show() {
+    const q = input.value.toLowerCase();
+    const matches = all.filter((c) => c.toLowerCase().includes(q));
+    list.innerHTML = matches.map((c) => `<li role="option" tabindex="-1">${c}</li>`).join("");
+    list.hidden = matches.length === 0;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+  }
+  input.addEventListener("input", () => { value.value = ""; setTimeout(show, 120); });
+  input.addEventListener("focus", show);
+  list.addEventListener("mousedown", (e) => {
+    const li = e.target.closest("li");
+    if (!li) return;
+    e.preventDefault();
+    input.value = value.value = li.textContent;
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+  });
+  // Like most custom dropdowns: typed text that wasn't picked from the list doesn't count.
+  document.querySelector("form").addEventListener("submit", (e) => {
+    if (!value.value) { e.preventDefault(); input.setAttribute("aria-invalid", "true"); }
+  });
+</script>
+</body></html>

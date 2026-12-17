@@ -80,6 +80,7 @@ function decide(body) {
         use("fill_field", { element_id: find("Email").id, text: prof("Email"), ai_written: false }),
         use("fill_field", { element_id: find("Phone").id, text: prof("Phone"), ai_written: false }),
         use("select_option", { element_id: find("Country").id, option: prof("Country") }),
+        ...(/<site_notes/.test(profile) ? [] : [use("remember_site_note", { note: "Country is a searchable dropdown: type the name, then pick it from the list." })]),
         use("click", { element_id: find("Next").id }),
       ],
       stop_reason: "tool_use",

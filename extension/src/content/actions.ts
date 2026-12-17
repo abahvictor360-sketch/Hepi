@@ -1,6 +1,6 @@
 // Performs actions on the page the way real input would arrive, so frameworks notice the change.
 import type { ActionResult, PageAction } from "../shared/types";
-import { findById, labelFor } from "./snapshot";
+import { findById, isComboInput, isVisible, labelFor } from "./snapshot";
 
 export interface ActionHooks {
   highlight(el: HTMLElement | null, label: string): void;
@@ -46,6 +46,137 @@ export function acceptsFile(accept: string, name: string, mime: string): boolean
   });
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function validDate(y: number, m: number, d: number) {
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
+/** Turn common written dates into YYYY-MM-DD. Returns null when the date is unclear (e.g. 03/04/1995). */
+export function toIsoDate(text: string): string | null {
+  const s = text.trim().toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g, "$1").replace(/,/g, " ");
+  let y = 0, m = 0, d = 0;
+  let r: RegExpMatchArray | null;
+  if ((r = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) [y, m, d] = [+r[1], +r[2], +r[3]];
+  else if ((r = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/))) {
+    const a = +r[1], b = +r[2];
+    y = +r[3];
+    if (a > 12 && b <= 12) [d, m] = [a, b];
+    else if (b > 12 && a <= 12) [m, d] = [a, b];
+    else if (a === b) [d, m] = [a, b];
+    else return null; // could be day/month or month/day
+  } else if ((r = s.match(/^(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})$/))) [d, m, y] = [+r[1], MONTHS.indexOf(r[2].slice(0, 3)) + 1, +r[3]];
+  else if ((r = s.match(/^([a-z]+)\.?\s+(\d{1,2})\s+(\d{4})$/))) [m, d, y] = [MONTHS.indexOf(r[1].slice(0, 3)) + 1, +r[2], +r[3]];
+  else return null;
+  return m >= 1 && validDate(y, m, d) ? `${y}-${pad(m)}-${pad(d)}` : null;
+}
+
+/** "2:30 pm", "14:30", "9am" → "14:30" / "09:00". */
+export function toIsoTime(text: string): string | null {
+  const r = text.trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?$/);
+  if (!r) return null;
+  let h = +r[1];
+  const min = r[2] ? +r[2] : 0;
+  const ap = r[3]?.[0];
+  if (ap && (h < 1 || h > 12)) return null;
+  if (ap === "p" && h < 12) h += 12;
+  if (ap === "a" && h === 12) h = 0;
+  return h < 24 && min < 60 ? `${pad(h)}:${pad(min)}` : null;
+}
+
+/** Convert text to the exact format a native date/time input needs, or explain what's wrong. */
+export function formatForInput(type: string, text: string): { value: string } | { error: string } {
+  const t = text.trim();
+  if (type === "date") {
+    const v = toIsoDate(t);
+    return v ? { value: v } : { error: `"${t}" isn't a clear date. Give it as YYYY-MM-DD.` };
+  }
+  if (type === "month") {
+    const r = t.match(/^(\d{4})-(\d{1,2})$/);
+    if (r && +r[2] >= 1 && +r[2] <= 12) return { value: `${r[1]}-${pad(+r[2])}` };
+    const v = toIsoDate(`1 ${t}`);
+    return v ? { value: v.slice(0, 7) } : { error: `"${t}" isn't a clear month. Give it as YYYY-MM.` };
+  }
+  if (type === "time") {
+    const v = toIsoTime(t);
+    return v ? { value: v } : { error: `"${t}" isn't a clear time. Give it as HH:MM (24-hour).` };
+  }
+  if (type === "datetime-local") {
+    const [datePart, ...rest] = t.split(/[T ]/);
+    const d = toIsoDate(datePart);
+    const tm = toIsoTime(rest.join(" ") || "00:00");
+    return d && tm ? { value: `${d}T${tm}` } : { error: `"${t}" isn't clear. Give it as YYYY-MM-DDTHH:MM.` };
+  }
+  return { value: text };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Options currently shown for a custom dropdown: its own listbox if it names one, else any visible option list. */
+function visibleOptions(el: HTMLElement): HTMLElement[] {
+  const ids = `${el.getAttribute("aria-controls") ?? ""} ${el.getAttribute("aria-owns") ?? ""}`.trim().split(/\s+/).filter(Boolean);
+  const roots = ids.map((id) => el.ownerDocument.getElementById(id)).filter(Boolean) as HTMLElement[];
+  const found = (roots.length ? roots : [el.ownerDocument.body]).flatMap((r) =>
+    Array.from(r.querySelectorAll<HTMLElement>('[role="option"]')),
+  );
+  return found.filter((o) => isVisible(o) && o.getAttribute("aria-disabled") !== "true");
+}
+
+function pointerClick(el: HTMLElement) {
+  // Many dropdown libraries listen for mousedown rather than click.
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+    el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+  }
+  el.click();
+}
+
+async function waitForOptions(el: HTMLElement, ms = 1500): Promise<HTMLElement[]> {
+  const end = Date.now() + ms;
+  let opts = visibleOptions(el);
+  while (!opts.length && Date.now() < end) {
+    await sleep(100);
+    opts = visibleOptions(el);
+  }
+  return opts;
+}
+
+/** Pick an option from a custom (ARIA) dropdown: open or type, wait for the list, click the match. */
+async function pickFromCustomDropdown(el: HTMLElement, wanted: string, label: string): Promise<ActionResult> {
+  el.focus();
+  if (el instanceof HTMLInputElement) {
+    pointerClick(el);
+    setNativeValue(el, wanted);
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, data: wanted, inputType: "insertText" }));
+  } else {
+    pointerClick(el);
+  }
+  let opts = await waitForOptions(el);
+  // A search box that found nothing: try the first word only ("United Kingdom" → "United").
+  if (!opts.length && el instanceof HTMLInputElement && wanted.includes(" ")) {
+    const first = wanted.split(" ")[0];
+    setNativeValue(el, first);
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, data: first, inputType: "insertText" }));
+    opts = await waitForOptions(el, 1000);
+  }
+  if (!opts.length) {
+    return el instanceof HTMLInputElement
+      ? { ok: true, message: `Typed "${wanted}" into "${label}" but no list of choices appeared. Look again to check it was accepted.` }
+      : { ok: false, message: `Opened "${label}" but no choices appeared. Look again; it may need a click on a different part.` };
+  }
+  const texts = opts.map((o) => ({ text: o.textContent ?? "", value: o.getAttribute("data-value") ?? o.id }));
+  const i = chooseOption(texts, wanted);
+  if (i < 0) {
+    return { ok: false, message: `No choice like "${wanted}" in "${label}". Choices shown: ${texts.slice(0, 30).map((t) => t.text.trim()).join(", ")}` };
+  }
+  const chosen = opts[i];
+  chosen.scrollIntoView?.({ block: "nearest" });
+  pointerClick(chosen);
+  await sleep(150);
+  return { ok: true, message: `Chose "${chosen.textContent?.trim()}" in "${label}"` };
+}
+
 export function chooseOption(options: { text: string; value: string }[], wanted: string): number {
   const w = normalise(wanted);
   let i = options.findIndex((o) => normalise(o.text) === w || normalise(o.value) === w);
@@ -85,6 +216,19 @@ export async function performAction(action: PageAction, hooks: ActionHooks = noH
     case "fill": {
       hooks.highlight(el, `Typing into ${label}…`);
       await hooks.pace(250);
+      if (isComboInput(el)) return performAction({ type: "select", id: action.id, option: action.text }, hooks);
+      if (el instanceof HTMLInputElement && ["date", "month", "time", "datetime-local"].includes(el.type)) {
+        const f = formatForInput(el.type, action.text);
+        if ("error" in f) return { ok: false, message: f.error };
+        el.focus();
+        setNativeValue(el, f.value);
+        fire(el, "input");
+        fire(el, "change");
+        el.blur();
+        return el.value === f.value
+          ? { ok: true, message: `Filled "${label}" with ${f.value}` }
+          : { ok: false, message: `"${label}" did not accept ${f.value}. It may have a minimum or maximum date.` };
+      }
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
         let text = action.text;
         if (el.maxLength > 0 && text.length > el.maxLength) text = text.slice(0, el.maxLength);
@@ -127,14 +271,12 @@ export async function performAction(action: PageAction, hooks: ActionHooks = noH
         el.blur();
         return { ok: true, message: `Selected "${el.options[i].textContent?.trim()}" in "${label}"` };
       }
-      if (el instanceof HTMLInputElement) {
-        // A text input with a datalist or autocomplete: type the value.
+      if (el instanceof HTMLInputElement && !isComboInput(el)) {
+        // A plain text input (maybe with a <datalist>): type the value.
         return performAction({ type: "fill", id: action.id, text: action.option }, hooks);
       }
-      // Custom dropdown (role=combobox): open it, then the AI can click the option on the next look.
-      el.click();
-      await hooks.pace(300);
-      return { ok: true, message: `Opened "${label}". Look again and click the option "${action.option}".` };
+      // Custom dropdown (role=combobox, React-Select, MUI…): open or type, then click the matching choice.
+      return pickFromCustomDropdown(el, action.option, label);
     }
 
     case "check": {
