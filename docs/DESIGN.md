@@ -275,7 +275,7 @@ New facts are only saved after user approval ("Save this answer for next time?")
 | **Web interface guidelines** (Vercel) | Review checklist for every UI milestone |
 | **AccessLint** | WCAG 2.2 AA scan and audit process |
 | **Bencium controlled UX designer** | Ask before design decisions, avoid generic AI-looking templates, one bold element |
-| Apple design (emilkowalski, ui-skills.com) | *Not read yet, the site is blocked in this environment* |
+| **Apple design** (emilkowalski) | Fluid motion from Apple's WWDC talks: instant press feedback, 1:1 dragging, interruptible spring animations, momentum |
 
 ### 12.2 Design thesis
 **Hepi is a quiet co-pilot that sits on top of any site, always shows what it is doing, and asks before anything important.**
@@ -352,6 +352,12 @@ Status is never shown by colour alone: every state also has an icon and a word (
 - **Focus manners:** Hepi never steals focus from the page while the user is typing, and it never traps focus.
 - **Motion:** 150–250 ms ease-out, exits faster than entrances, small movements (8–12 px). The focus ring fades in; it does not bounce. Everything non-essential is switched off with `prefers-reduced-motion`.
 - **Feedback:** something appears within 100 ms of any press; long steps show "Thinking…" with the step name.
+- **Fluid bubble and panel:**
+  - Buttons react on press (pointer-down), not on release.
+  - The bubble follows the pointer 1:1 from the point where it was grabbed, using pointer capture.
+  - When released, it is thrown with the user's velocity and springs to the nearest screen edge, chosen from where its momentum would carry it, not from where it was let go.
+  - Opening and closing use critically damped springs (no bounce), so they can be grabbed and reversed mid-motion without a jump. Nothing locks input during a transition.
+  - Gestures use springs; simple fades can use short CSS transitions.
 
 ### 12.8 Accessibility (target: WCAG 2.2 AA)
 - The panel is a labelled landmark (`role="complementary"`, `aria-label="Hepi assistant"`). Approval cards use `role="alertdialog"` only for important actions.
