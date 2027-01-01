@@ -99,6 +99,23 @@ export interface AppState {
   /** Empty when Hepi can control this computer; otherwise why not (e.g. a missing helper). */
   controlNote: string;
   platform: string;
+  /** A browser on this computer doesn't have Hepi yet; offer to set it up (name of the browser, or ""). */
+  browserOffer: string;
+}
+
+/** A browser on this computer and whether Hepi is in it. */
+export interface BrowserEntry {
+  id: string;
+  name: string;
+  added: boolean;
+  route: "store" | "folder";
+}
+
+export interface BrowserSetupResult {
+  ok: boolean;
+  message: string;
+  /** For the folder route: where the extension was put, to choose in "Load unpacked". */
+  folder?: string;
 }
 
 /** Messages from the panel to the brain. */

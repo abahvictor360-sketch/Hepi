@@ -11,8 +11,9 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "e2e": "npm run build && xvfb-run -a -s \"-screen 0 1280x800x24\" node tests/e2e/run.mjs",
-    "dist": "npm run build && electron-builder",
-    "dist:win-zip": "npm run build && electron-builder --win zip --x64"
+    "dist": "npm run build:extension && npm run build && electron-builder",
+    "dist:win-zip": "npm run build:extension && npm run build && electron-builder --win zip --x64",
+    "build:extension": "npm --prefix ../extension run build"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
@@ -63,6 +64,16 @@
       "icon": "build/icon.png",
       "category": "Utility"
     },
-    "publish": null
+    "publish": null,
+    "extraResources": [
+      {
+        "from": "../extension/dist",
+        "to": "extension",
+        "filter": [
+          "**/*",
+          "!**/*.map"
+        ]
+      }
+    ]
   }
 }

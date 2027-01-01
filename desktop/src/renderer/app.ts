@@ -74,6 +74,12 @@ function assistant(s: AppState) {
     parts.push(`<div class="notice warn"><p>Add your Claude API key to get started.</p><div class="row"><button class="btn primary" data-act="settings">Open settings</button></div></div>`);
   }
   if (s.controlNote) parts.push(`<div class="notice warn" role="note">${esc(s.controlNote)}</div>`);
+  if (s.browserOffer && v.status === "idle" && !v.need) {
+    parts.push(`<div class="notice offer" role="note" aria-labelledby="offerTitle">
+      <p><strong id="offerTitle">Use Hepi inside ${esc(s.browserOffer)} too</strong><br>It fills in web forms, fixes your writing and listens to audio right in the page. It's included with this app.</p>
+      <div class="row"><button class="btn primary" data-act="browserSetup">Set it up</button><button class="btn" data-act="browserDismiss">Not now</button></div>
+    </div>`);
+  }
   if (v.need) parts.push(needCard(v.need));
   if (s.guide.on && v.status !== "running" && !v.need) parts.push(guideBlock(s.guide));
   if (v.status === "idle") {
@@ -218,6 +224,12 @@ async function renderSettings() {
     <div class="row"><button class="btn primary" data-set="saveKey">Save</button><button class="btn" data-set="testKey">Test connection</button></div>
     <p class="muted" id="keyStatus" role="status">${st.hasApiKey && !st.keyStoredSecurely ? "This computer has no keychain, so the key is stored unencrypted in Hepi's settings file." : ""}</p>
 
+    <h2 id="browserH" tabindex="-1">Hepi for your browser</h2>
+    <p class="muted">The browser extension comes with this app. Add it to your browser to get Hepi inside web pages.</p>
+    <ul class="browsers" id="browserList" aria-labelledby="browserH"><li class="muted">Looking for browsers…</li></ul>
+    <div id="browserHelp"></div>
+    <p class="muted" id="browserStatus" role="status"></p>
+
     <h2>Control</h2>
     <fieldset><legend>When Hepi uses your mouse and keyboard</legend>
       ${MODES.map((m) => `<label class="radio"><input type="radio" name="mode" value="${m.id}" ${m.id === st.mode ? "checked" : ""}> <span><strong>${m.name}</strong>: ${m.hint}</span></label>`).join("")}
@@ -238,6 +250,26 @@ async function renderSettings() {
     <h2>Activity</h2>
     <ol class="log" tabindex="0" aria-label="Recent activity">${data.log.map((e: { at: number; kind: string; text: string }) => `<li>${new Date(e.at).toLocaleTimeString()} · ${esc(e.kind)} · ${esc(e.text)}</li>`).join("")}</ol>
     <div class="row"><button class="btn" data-set="deleteAll">Delete all Hepi data</button></div>`;
+  void renderBrowsers();
+}
+
+async function renderBrowsers() {
+  const list = document.getElementById("browserList");
+  if (!list) return;
+  const found = await hepi.browsers();
+  if (!found.length) {
+    list.innerHTML = `<li class="muted">No Chrome, Edge or Brave found on this computer. Install one of them to use Hepi in web pages.</li>`;
+    return;
+  }
+  list.innerHTML = found
+    .map(
+      (b) => `<li><span class="b-name">${esc(b.name)}</span>${
+        b.added
+          ? `<span class="ok">✓ Added</span>`
+          : `<button class="btn primary" data-set="browser:${esc(b.id)}">Add to ${esc(b.name.replace(/^Google |^Microsoft /, ""))}</button>`
+      }</li>`,
+    )
+    .join("");
 }
 
 async function settingsAction(act: string) {
@@ -249,7 +281,27 @@ async function settingsAction(act: string) {
     }
   };
   const val = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
+  if (act.startsWith("browser:")) {
+    say("browserStatus", "Setting up…");
+    const r = await hepi.setUpBrowser(act.slice(8));
+    say("browserStatus", r.message, r.ok);
+    const help = document.getElementById("browserHelp");
+    if (help)
+      help.innerHTML = r.folder
+        ? `<ol class="steps-help">
+            <li>In the extensions page that just opened, turn on <strong>Developer mode</strong> (top right).</li>
+            <li>Press <strong>Load unpacked</strong>.</li>
+            <li>Choose this folder: <code>${esc(r.folder)}</code></li>
+            <li>Come back here and press <strong>Check again</strong>.</li>
+          </ol>
+          <div class="row"><button class="btn" data-set="showFolder">Show the folder</button><button class="btn" data-set="checkBrowsers">Check again</button></div>`
+        : "";
+    return;
+  }
   switch (act) {
+    case "checkBrowsers":
+      await renderBrowsers();
+      return say("browserStatus", "Checked.");
     case "saveKey": {
       const patch: Record<string, unknown> = { model: val("model") };
       if (val("apiKey").trim()) patch.apiKey = val("apiKey").trim();
@@ -277,6 +329,10 @@ async function settingsAction(act: string) {
       if (!r.message) return;
       await renderSettings();
       return say("profileStatus", r.message, r.ok);
+    }
+    case "showFolder": {
+      const folder = await hepi.showExtensionFolder();
+      return say("browserStatus", `Folder shown, and its location copied: ${folder}`);
     }
     case "deleteAll":
       if (!confirm("Delete your API key, profile, saved answers and activity from Hepi Desktop? This can't be undone.")) return;
@@ -327,6 +383,13 @@ app.addEventListener("click", (e) => {
       return;
     case "close":
       return hepi.send({ type: "expand", open: false });
+    case "browserSetup":
+      tab = "settings";
+      render();
+      void renderSettings().then(() => document.getElementById("browserH")?.focus());
+      return;
+    case "browserDismiss":
+      return void hepi.dismissBrowserOffer();
     case "stop":
       return hepi.send({ type: "stop" });
     case "newTask":

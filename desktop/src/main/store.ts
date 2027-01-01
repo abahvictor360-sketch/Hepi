@@ -7,6 +7,8 @@ import type { ControlMode, Profile, PublicSettings, SavedAnswer } from "../share
 import { EMPTY_PROFILE } from "../shared/types";
 
 export interface Settings {
+  /** The person said "Not now" to setting up Hepi for their browser. */
+  browserSetupDismissed: boolean;
   apiKey: string;
   model: string;
   mode: ControlMode;
@@ -28,7 +30,7 @@ interface FileShape {
 }
 
 const DEFAULTS: FileShape = {
-  settings: { model: "claude-opus-5-5", mode: "confirm", guideIntervalSec: 30, apiBaseUrl: "" },
+  settings: { model: "claude-opus-5-5", mode: "confirm", guideIntervalSec: 30, apiBaseUrl: "", browserSetupDismissed: false },
   profile: EMPTY_PROFILE,
   savedAnswers: [],
   log: [],

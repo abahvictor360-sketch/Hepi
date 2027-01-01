@@ -1,9 +1,9 @@
 // Hepi Desktop: main process. Owns the floating window, tray, hotkeys, the agent and Guide me.
-import { BrowserWindow, Menu, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
-import { readFileSync } from "node:fs";
+import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AppState, ControlMode, Profile, TaskView, ToMain } from "../shared/types";
+import type { AppState, BrowserEntry, BrowserSetupResult, ControlMode, Profile, TaskView, ToMain } from "../shared/types";
 import { IDLE_VIEW } from "../shared/types";
 import { MODELS, friendlyError, makeClient } from "./ai";
 import { DesktopTask } from "./agent";
@@ -11,6 +11,7 @@ import { ScreenGuide } from "./guide";
 import { makeInput } from "./input";
 import { type Shot, capture, difference, fingerprint, zoom } from "./screen";
 import { type Settings, Store } from "./store";
+import { detectBrowsers, offerInBrowser, openExtensionsPage, prepareFolder, statusOf, type BrowserInfo } from "./browsers";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 if (process.env.HEPI_USER_DATA) app.setPath("userData", process.env.HEPI_USER_DATA);
@@ -41,7 +42,39 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 let guide: ScreenGuide;
 
 function state(): AppState {
-  return { view, guide: guide.view, settings: store.publicSettings(), controlNote, platform: process.platform };
+  return { view, guide: guide.view, settings: store.publicSettings(), controlNote, platform: process.platform, browserOffer };
+}
+
+// ---------- Hepi for your browser ----------
+
+/** The browser extension that ships inside this app. */
+const bundledExtension = () => (app.isPackaged ? path.join(process.resourcesPath, "extension") : path.join(here, "..", "..", "extension", "dist"));
+/** Where it's copied for "Load unpacked"; the same folder every time, so the browser keeps finding it. */
+const extensionFolder = () => path.join(app.getPath("userData"), "browser-extension");
+let browsers: BrowserInfo[] = [];
+let browserOffer = "";
+
+function refreshBrowsers() {
+  browsers = detectBrowsers();
+  const missing = browsers.find((b) => !statusOf(b, extensionFolder()).added);
+  browserOffer = store.settings.browserSetupDismissed || !missing || browsers.some((b) => statusOf(b, extensionFolder()).added) ? "" : missing.name;
+}
+
+async function setUpBrowser(id: string): Promise<BrowserSetupResult> {
+  const b = browsers.find((x) => x.id === id);
+  if (!b) return { ok: false, message: "That browser isn't on this computer any more." };
+  try {
+    if (statusOf(b, extensionFolder()).route === "store") return { ok: true, message: await offerInBrowser(b) };
+    const folder = prepareFolder(bundledExtension(), extensionFolder());
+    openExtensionsPage(b);
+    return {
+      ok: true,
+      folder,
+      message: `${b.name} is opening its extensions page. Turn on "Developer mode", press "Load unpacked" and choose the Hepi folder.`,
+    };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
 }
 
 function push() {
@@ -233,6 +266,22 @@ function registerIpc() {
       return { ok: false, message: (e as Error).message };
     }
   });
+  ipcMain.handle("hepi:browsers", (): BrowserEntry[] => {
+    refreshBrowsers();
+    push();
+    return browsers.map((b) => statusOf(b, extensionFolder()));
+  });
+  ipcMain.handle("hepi:setUpBrowser", (_e, id: string) => setUpBrowser(String(id)));
+  ipcMain.handle("hepi:showExtensionFolder", () => {
+    if (existsSync(extensionFolder())) shell.showItemInFolder(path.join(extensionFolder(), "manifest.json"));
+    clipboard.writeText(extensionFolder());
+    return extensionFolder();
+  });
+  ipcMain.handle("hepi:dismissBrowserOffer", () => {
+    store.saveSettings({ browserSetupDismissed: true });
+    browserOffer = "";
+    push();
+  });
   ipcMain.handle("hepi:deleteAll", () => {
     task?.stop();
     store.deleteAll();
@@ -253,6 +302,7 @@ app.on("will-quit", () => {
 
 void app.whenReady().then(async () => {
   store = new Store();
+  refreshBrowsers();
   guide = new ScreenGuide({
     settings: () => store.settings,
     client: makeClient,

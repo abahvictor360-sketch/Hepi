@@ -2,7 +2,7 @@
 // and xdotool. A real Chromium window shows a target page; Hepi Desktop runs in Electron next to it and
 // uses the real mouse and keyboard (xdotool), driven by a scripted fake Claude API.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -37,13 +37,19 @@ writeFileSync(path.join(userData, "hepi.json"), JSON.stringify({
   log: [],
 }));
 
+// A stand-in browser with no Hepi yet, to test setting up the browser extension.
+const fakeBrowserData = mkdtempSync(path.join(tmpdir(), "hepi-fake-browser-"));
+mkdirSync(path.join(fakeBrowserData, "Default"));
+const fakeBrowser = path.join(fakeBrowserData, "browser.sh");
+writeFileSync(fakeBrowser, `#!/bin/sh\necho "$@" >> "${fakeBrowserData}/opened.txt"\n`, { mode: 0o755 });
+
 const browser = await chromium.launch({ headless: false, args: ["--window-position=0,0", "--window-size=1280,800", "--kiosk", "--no-first-run"] });
 const page = await browser.newPage({ viewport: null });
 await page.goto(targetUrl);
 await page.locator("#name").waitFor();
 step("target app open on the (virtual) screen");
 
-const app = await _electron.launch({ executablePath: electronPath, args: [path.join(root, "dist/main.js"), "--no-sandbox"], env: { ...process.env, HEPI_USER_DATA: userData } });
+const app = await _electron.launch({ executablePath: electronPath, args: [path.join(root, "dist/main.js"), "--no-sandbox"], env: { ...process.env, HEPI_USER_DATA: userData, HEPI_TEST_BROWSER: fakeBrowser, HEPI_TEST_BROWSER_DATA: fakeBrowserData } });
 let failed = false;
 try {
   const win = await app.firstWindow();
@@ -54,8 +60,9 @@ try {
   await win.locator(".panel").waitFor();
   const bounds = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
   assert.ok(bounds.width >= 380 && bounds.height >= 600, `panel window is ${bounds.width}x${bounds.height}`);
+  await win.locator(".notice.offer", { hasText: /Use Hepi inside (Google Chrome|Chromium) too/ }).waitFor();
   await win.screenshot({ path: `${shots}/1-idle.png` });
-  step("panel opens");
+  step("panel opens, and offers to set up Hepi in the browser it found");
 
   // 1) A question about the screen: a text answer, no actions.
   await win.locator("button", { hasText: "What's on my screen?" }).click();
@@ -138,6 +145,26 @@ try {
   assert.deepEqual(await axe(), [], "axe violations in settings");
   await win.screenshot({ path: `${shots}/5-settings.png` });
   step("no axe accessibility violations (panel and settings)");
+
+  // 6) Setting up the browser extension that ships with the app.
+  const row = win.locator("#browserList li", { hasText: "Chromium" });
+  await row.getByRole("button", { name: "Add to Chromium" }).click();
+  await win.locator("#browserStatus", { hasText: "Load unpacked" }).waitFor();
+  const folder = path.join(userData, "browser-extension");
+  assert.ok(existsSync(path.join(folder, "manifest.json")), "extension copied for Load unpacked");
+  await win.locator(".steps-help code", { hasText: folder }).waitFor();
+  for (let i = 0; i < 20 && !existsSync(path.join(fakeBrowserData, "opened.txt")); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(readFileSync(path.join(fakeBrowserData, "opened.txt"), "utf8").trim(), "chrome://extensions/", "browser opened on its extensions page");
+  await win.screenshot({ path: `${shots}/6-browser-setup.png` });
+  assert.deepEqual(await axe(), [], "axe violations in browser setup");
+  // The person loads it; the browser records the folder in its preferences.
+  writeFileSync(path.join(fakeBrowserData, "Default", "Secure Preferences"), JSON.stringify({ extensions: { settings: { abc: { path: folder } } } }));
+  await win.getByRole("button", { name: "Check again" }).click();
+  await row.locator(".ok", { hasText: "Added" }).waitFor();
+  await win.locator('[data-act="settings"]').first().click();
+  await win.locator(".panel").waitFor();
+  assert.equal(await win.locator(".notice.offer").count(), 0, "offer goes away once Hepi is in the browser");
+  step("set up the bundled browser extension: copied, browser opened, steps shown, detected once added");
 
   console.log("\nE2E PASSED");
 } catch (e) {

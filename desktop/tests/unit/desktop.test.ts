@@ -174,7 +174,7 @@ describe("agent loop", () => {
     const log: string[] = [];
     let task!: DesktopTask<ShotLike>;
     task = new DesktopTask<ShotLike>("Do it", {
-      settings: () => ({ apiKey: "k", model: "claude-opus-5-5", mode, guideIntervalSec: 30, apiBaseUrl: "" }),
+      settings: () => ({ apiKey: "k", model: "claude-opus-5-5", mode, guideIntervalSec: 30, apiBaseUrl: "", browserSetupDismissed: false }),
       profile: () => EMPTY_PROFILE,
       savedAnswers: () => [],
       saveAnswer: () => {},
