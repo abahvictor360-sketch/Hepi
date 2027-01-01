@@ -1,7 +1,7 @@
 // Model providers. Hepi speaks the Claude message format internally; a local model (Ollama, LM Studio,
 // llama.cpp, Jan, vLLM…) is reached through a translator, so the agent loop works the same with either.
 import Anthropic from "@anthropic-ai/sdk";
-import { cloudService, shortName, type CloudService } from "../shared/catalog";
+import { cloudService, modelFor, shortName, type CloudService } from "../shared/catalog";
 import type { Settings } from "../shared/types";
 import { costOf, makeClient, supportsFallbacks } from "./ai";
 
@@ -45,7 +45,7 @@ export function isReady(s: Settings): boolean {
   if (s.provider === "local") return Boolean(s.localUrl.trim() && s.localModel.trim());
   if (s.provider === "cloud") {
     const svc = cloudService(s.cloudService);
-    return Boolean(s.cloudModel.trim() && (svc.id === "custom" ? s.cloudUrl.trim() : s.cloudKeys?.[svc.id]?.trim()));
+    return Boolean(modelFor(svc.id, s.cloudModel) && (svc.id === "custom" ? s.cloudUrl.trim() : s.cloudKeys?.[svc.id]?.trim()));
   }
   return Boolean(s.apiKey);
 }
@@ -59,8 +59,10 @@ export function makeModelClient(s: Settings): ModelClient {
     const svc = cloudService(s.cloudService);
     if (svc.id === "custom" && !s.cloudUrl.trim()) throw new LocalModelError("Enter the address of your AI service in Hepi settings.");
     if (svc.id !== "custom" && !s.cloudKeys?.[svc.id]?.trim()) throw new LocalModelError(`Add your ${shortName(svc)} key in Hepi settings.`);
-    if (!s.cloudModel.trim()) throw new LocalModelError(`Choose a ${shortName(svc)} model in Hepi settings.`);
-    return new CloudClient(s, svc);
+    // Only the key is needed: each service comes with its address and a suggested model.
+    const model = modelFor(svc.id, s.cloudModel);
+    if (!model) throw new LocalModelError(`Choose a ${shortName(svc)} model in Hepi settings.`);
+    return new CloudClient({ ...s, cloudModel: model }, svc);
   }
   if (!s.apiKey) throw new LocalModelError("Add your Claude API key in Hepi settings, or choose a free local model there.");
   return new ClaudeClient(s);

@@ -21,7 +21,7 @@ import {
 import { MAX_DOC_BYTES, base64ToBytes, docxText, formatOf, newDocId, sizeLabel } from "../shared/docs";
 import { DOCUMENT_KINDS, SPEECH_MODELS } from "../shared/types";
 import { listCloudModels, listLocalModels, makeModelClient, pullOllamaModel } from "../background/providers";
-import { CLOUD_SERVICES, OFFLINE_MODELS, cloudService, shortName } from "../shared/catalog";
+import { CLOUD_SERVICES, OFFLINE_MODELS, cloudService, guessService, modelFor, shortName } from "../shared/catalog";
 import { pdfTextLocally } from "./pdf";
 import type { ControlMode, DocumentKind, Profile, Settings, StoredDocument } from "../shared/types";
 
@@ -54,7 +54,7 @@ async function load() {
   $<HTMLSelectElement>("cloudService").value = cloudService(settings.cloudService).id;
   shownService = cloudService(settings.cloudService).id;
   $("cloudUrl").value = settings.cloudUrl;
-  $("cloudModel").value = settings.cloudModel;
+  $("cloudModel").value = modelFor(settings.cloudService, settings.cloudModel);
   $("cloudVision").checked = settings.cloudVision;
   showService();
   showProvider();
@@ -492,6 +492,46 @@ $<HTMLSelectElement>("cloudService").onchange = () => {
   if (!model.value || prev.models.includes(model.value)) model.value = svc.models[0] ?? "";
   $("cloudVision").checked = svc.vision;
 };
+
+// Paste any key: Hepi recognises the service and fills in its address and a model.
+function switchToService(id: string) {
+  const sel = $<HTMLSelectElement>("cloudService");
+  if (sel.value === id) return false;
+  const key = $("cloudKey").value;
+  $("cloudKey").value = "";
+  cloudKeys = currentCloudKeys();
+  sel.value = id;
+  sel.dispatchEvent(new Event("change"));
+  $("cloudKey").value = key;
+  return true;
+}
+
+$("cloudKey").addEventListener("input", () => {
+  const guess = guessService($("cloudKey").value, shownService);
+  if (guess === "claude") {
+    const key = $("cloudKey").value.trim();
+    $("cloudKey").value = "";
+    $("apiKey").value = key;
+    document.querySelectorAll<HTMLInputElement>('input[name="provider"]').forEach((r) => (r.checked = r.value === "claude"));
+    showProvider();
+    status("keyStatus", "That's a Claude key, so Hepi will use Claude. Press Save.", "ok");
+  } else if (guess && guess !== shownService && shownService !== "custom" && switchToService(guess)) {
+    status("keyStatus", `That's a ${shortName(cloudService(guess))} key, so Hepi switched to ${shortName(cloudService(guess))}. Press Save.`, "ok");
+  }
+});
+
+$("apiKey").addEventListener("input", () => {
+  const guess = guessService($("apiKey").value);
+  if (!guess || guess === "claude") return;
+  const key = $("apiKey").value.trim();
+  $("apiKey").value = "";
+  document.querySelectorAll<HTMLInputElement>('input[name="provider"]').forEach((r) => (r.checked = r.value === "cloud"));
+  showProvider();
+  $("cloudKey").value = "";
+  switchToService(guess);
+  $("cloudKey").value = key;
+  status("keyStatus", `That's a ${shortName(cloudService(guess))} key, not a Claude key, so Hepi switched to ${shortName(cloudService(guess))}. Press Save.`, "ok");
+});
 
 $("toggleCloudKey").onclick = () => {
   const input = $("cloudKey");

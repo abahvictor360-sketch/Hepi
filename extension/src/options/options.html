@@ -38,7 +38,7 @@
           <legend>Which AI should Hepi use?</legend>
           <label class="choice"><input type="radio" name="provider" value="claude" /> <span><strong>Claude</strong> (recommended): most accurate. Needs a Claude API key.</span></label>
           <label class="choice"><input type="radio" name="provider" value="local" /> <span><strong>Free offline model</strong>: private, no key, runs on this computer. Pick one below and Hepi installs it. Slower and less accurate on hard pages.</span></label>
-          <label class="choice"><input type="radio" name="provider" value="cloud" /> <span><strong>Other AI service</strong>: OpenAI, Google Gemini, OpenRouter, Groq, Mistral, DeepSeek, xAI or any OpenAI-compatible service, with your own key.</span></label>
+          <label class="choice"><input type="radio" name="provider" value="cloud" /> <span><strong>Other AI service</strong>: OpenAI, Google Gemini, OpenRouter, Groq, Mistral, DeepSeek or xAI Grok. Just paste your key.</span></label>
         </fieldset>
 
         <div id="claudeBox" class="group">
@@ -144,7 +144,7 @@
               <datalist id="cloudModels"></datalist>
               <button type="button" class="btn" id="findCloudModels">Find models</button>
             </div>
-            <p class="hint">Pick a model that supports tools (function calling). <strong>Find models</strong> lists everything your key can use.</p>
+            <p class="hint">A good model is already filled in, so you can leave this. To change it, pick one that supports tools (function calling); <strong>Find models</strong> lists everything your key can use.</p>
           </div>
           <label class="choice"><input type="checkbox" id="cloudVision" /> <span>This model can see screenshots. Helps Guide me with charts.</span></label>
         </div>

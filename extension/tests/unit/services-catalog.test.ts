@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CLOUD_SERVICES, OFFLINE_MODELS, cloudService } from "../../src/shared/catalog";
+import { CLOUD_SERVICES, OFFLINE_MODELS, cloudService, guessService, modelFor } from "../../src/shared/catalog";
 import { isReady, listCloudModels, makeModelClient, pullOllamaModel, toOpenAIBody, toPlainMessages } from "../../src/background/providers";
 import { DEFAULT_SETTINGS, type Settings } from "../../src/shared/types";
 
@@ -34,6 +34,29 @@ describe("catalogue", () => {
     for (const id of ["openai", "gemini", "openrouter", "groq", "mistral", "deepseek", "xai", "custom"]) expect(ids).toContain(id);
     for (const s of CLOUD_SERVICES) if (s.id !== "custom") expect(s.url).toMatch(/^https:\/\//);
     expect(cloudService("nope").id).toBe("openai");
+  });
+});
+
+describe("just a key", () => {
+  it("recognises the service from the key", () => {
+    expect(guessService("sk-ant-api03-abc")).toBe("claude");
+    expect(guessService("sk-or-v1-abc")).toBe("openrouter");
+    expect(guessService("gsk_abc123")).toBe("groq");
+    expect(guessService("xai-abc")).toBe("xai");
+    expect(guessService("AIzaSyA1234567890abcdefghijklmnopqrstu")).toBe("gemini");
+    expect(guessService("sk-proj-abcdef")).toBe("openai");
+    expect(guessService("sk-0123456789abcdef0123456789")).toBe("openai");
+    expect(guessService("sk-0123456789abcdef0123456789", "deepseek")).toBe("deepseek");
+    expect(guessService("hello")).toBeNull();
+  });
+  it("works with only a key: the address and a model come with the service", async () => {
+    const s = settings({ provider: "cloud", cloudService: "groq", cloudKeys: { groq: "gsk_x" }, cloudModel: "" });
+    expect(modelFor("groq", "")).toBe(cloudService("groq").models[0]);
+    expect(isReady(s)).toBe(true);
+    const calls = mockFetch([() => json({ choices: [{ message: { content: "OK" } }] })]);
+    await makeModelClient(s).create({ system: "s", messages: [{ role: "user", content: "q" }], maxTokens: 5, effort: "low" });
+    expect(calls[0].url).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect(calls[0].body.model).toBe(cloudService("groq").models[0]);
   });
 });
 

@@ -328,6 +328,14 @@ try {
     await o.locator("#cloudBox").waitFor();
     await o.locator("#cloudService").selectOption("gemini");
     assert.equal(await o.locator("#cloudModel").inputValue(), "gemini-2.5-flash", "suggested model filled in");
+    // Pasting a key from another service switches to it, with its address and a model ready.
+    await o.locator("#cloudKey").fill("gsk_test123");
+    assert.equal(await o.locator("#cloudService").inputValue(), "groq");
+    assert.equal(await o.locator("#cloudModel").inputValue(), "openai/gpt-oss-120b");
+    assert.equal(await o.locator("#cloudUrlField").isVisible(), false, "no address needed");
+    await o.locator("#keyStatus", { hasText: "That's a Groq key" }).waitFor();
+    await o.locator("#cloudKey").fill("");
+    await o.locator("#cloudService").selectOption("gemini");
     await o.locator("#cloudKey").fill("GEMINI-KEY");
     await o.locator("#cloudService").selectOption("custom");
     assert.equal(await o.locator("#cloudKey").inputValue(), "", "each service keeps its own key");

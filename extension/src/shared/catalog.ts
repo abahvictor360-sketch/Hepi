@@ -78,3 +78,24 @@ export function cloudService(id: string): CloudService {
 
 /** "Groq (very fast)" → "Groq", for messages. */
 export const shortName = (svc: CloudService) => svc.name.replace(/ \(.*\)$/, "");
+
+/**
+ * Which service a key belongs to, from its prefix, so pasting a key is enough.
+ * "sk-…" alone is shared by OpenAI and DeepSeek; it's taken as OpenAI unless DeepSeek is already chosen.
+ */
+export function guessService(key: string, current = ""): "claude" | string | null {
+  const k = key.trim();
+  if (/^sk-ant-/.test(k)) return "claude";
+  if (/^sk-or-/.test(k)) return "openrouter";
+  if (/^gsk_/.test(k)) return "groq";
+  if (/^xai-/.test(k)) return "xai";
+  if (/^AIza[\w-]{30,}$/.test(k)) return "gemini";
+  if (/^sk-(proj-|svcacct-|admin-)/.test(k)) return "openai";
+  if (/^sk-[\w-]{20,}$/.test(k)) return current === "deepseek" ? "deepseek" : "openai";
+  return null;
+}
+
+/** The model to use when the person hasn't picked one. */
+export function modelFor(serviceId: string, chosen: string): string {
+  return chosen.trim() || cloudService(serviceId).models[0] || "";
+}
