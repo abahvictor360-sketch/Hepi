@@ -1,6 +1,6 @@
 // Keeps track of the content script in every frame of every tab, and lets the brain read and act on them.
 // Elements inside an embedded frame get ids like "f3:e12" (frame 3, element e12). The top frame uses plain ids.
-import type { ActionResult, PageAction, PageSnapshot, ToContent } from "../shared/types";
+import type { ActionResult, AudioGrab, PageAction, PageSnapshot, ToContent } from "../shared/types";
 
 interface Pending {
   resolve: (v: unknown) => void;
@@ -97,7 +97,13 @@ export function waitForTab(tabId: number, timeoutMs = 20_000, signal?: AbortSign
   });
 }
 
-function request<T>(tabId: number, frameId: number, msg: { op: "snapshot" } | { op: "act"; action: PageAction }, timeoutMs = 30_000): Promise<T> {
+type RequestOp =
+  | { op: "snapshot" }
+  | { op: "act"; action: PageAction }
+  | { op: "readText"; id: string }
+  | { op: "grabAudio"; id: string; maxSeconds: number; record: boolean };
+
+function request<T>(tabId: number, frameId: number, msg: RequestOp, timeoutMs = 30_000): Promise<T> {
   const c = conns.get(tabId)?.get(frameId);
   if (!c) return Promise.reject(new PageGone());
   const requestId = crypto.randomUUID();
@@ -200,4 +206,14 @@ function act(tabId: number, action: PageAction): Promise<ActionResult> {
   return request<ActionResult>(tabId, 0, { op: "act", action });
 }
 
-export const page = { snapshot: snapshotAll, act };
+function readText(tabId: number, id: string): Promise<{ ok: boolean; message: string; text?: string }> {
+  const { frameId, local } = splitId(id);
+  return request(tabId, frameId, { op: "readText", id: local });
+}
+
+function grabAudio(tabId: number, id: string, maxSeconds: number, record: boolean): Promise<AudioGrab> {
+  const { frameId, local } = splitId(id);
+  return request(tabId, frameId, { op: "grabAudio", id: local, maxSeconds, record }, (maxSeconds + 60) * 1000);
+}
+
+export const page = { snapshot: snapshotAll, act, readText, grabAudio };

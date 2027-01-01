@@ -3,7 +3,8 @@ import { getSettings, saveSettings } from "../shared/storage";
 import { GUIDE_OFF, IDLE_VIEW, type ControlMode, type TaskView, type ToBackground } from "../shared/types";
 import { Task } from "./agent";
 import { Guide } from "./guide";
-import { attach, detach, page, post, resolveResponse } from "./tabs";
+import { allowLocalServers, isReady } from "./providers";
+import { attach, detach, joinId, page, post, resolveResponse } from "./tabs";
 
 const tasks = new Map<number, Task>();
 const guides = new Map<number, Guide>();
@@ -14,7 +15,8 @@ let hasApiKey = false;
 async function refreshSettings() {
   const s = await getSettings();
   mode = s.mode;
-  hasApiKey = Boolean(s.apiKey);
+  hasApiKey = isReady(s); // a Claude key, or a local model chosen
+  await allowLocalServers(s.provider === "local" || s.speechEngine === "server" ? [s.localUrl, s.speechUrl] : []).catch(() => {});
 }
 const ready = refreshSettings();
 
@@ -37,6 +39,22 @@ function guideFor(tabId: number) {
   return g;
 }
 
+function startTask(tabId: number, goal: string) {
+  tasks.get(tabId)?.stop();
+  const t = new Task(
+    tabId,
+    goal,
+    (tk) => {
+      pushView(tabId);
+      if (!tk.active) guides.get(tabId)?.pageChanged(); // look again once the task is over
+    },
+    () => mode,
+  );
+  tasks.set(tabId, t);
+  pushView(tabId);
+  void t.run();
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "hepi") return;
   const tabId = port.sender?.tab?.id;
@@ -51,6 +69,13 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg.type === "response") return resolveResponse(tabId, frameId, msg.requestId, msg.payload);
     if (msg.type === "pageChanged") return guides.get(tabId)?.pageChanged();
     if (msg.type === "keepalive") return;
+    if (msg.type === "contextTask") {
+      // From a right-click in any frame: element ids in the goal belong to that frame.
+      const goal = msg.goal.replace(/\[(e\d+)\]/g, (_, id) => `[${joinId(frameId, id)}]`);
+      startTask(tabId, goal);
+      post(tabId, { type: "togglePanel", open: true });
+      return;
+    }
     if (frameId !== 0) return; // only the top frame's panel sends commands
 
     const task = tasks.get(tabId);
@@ -60,22 +85,9 @@ chrome.runtime.onConnect.addListener((port) => {
         pushView(tabId);
         guides.get(tabId)?.pageChanged(); // a new page loaded in this tab
         break;
-      case "start": {
-        task?.stop();
-        const t = new Task(
-          tabId,
-          msg.goal,
-          (tk) => {
-            pushView(tabId);
-            if (!tk.active) guides.get(tabId)?.pageChanged(); // look again once the task is over
-          },
-          () => mode,
-        );
-        tasks.set(tabId, t);
-        pushView(tabId);
-        void t.run();
+      case "start":
+        startTask(tabId, msg.goal);
         break;
-      }
       case "stop":
         if (task?.active) task.stop();
         else tasks.delete(tabId); // "New task" on a finished one clears it
@@ -131,6 +143,21 @@ chrome.action.onClicked.addListener((tab) => {
   if (tab.id !== undefined) post(tab.id, { type: "togglePanel" });
 });
 
+function createMenus() {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: "hepi-transcribe", title: "Transcribe with Hepi", contexts: ["audio", "video"] });
+    chrome.contextMenus.create({ id: "hepi-proofread", title: "Fix my writing with Hepi", contexts: ["editable"] });
+  });
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (tab?.id === undefined) return;
+  const action = info.menuItemId === "hepi-transcribe" ? "transcribe" : info.menuItemId === "hepi-proofread" ? "proofread" : null;
+  if (action) post(tab.id, { type: "contextMenu", action }, info.frameId ?? 0);
+});
+
 chrome.runtime.onInstalled.addListener(async (details) => {
+  createMenus();
   if (details.reason === "install") await chrome.runtime.openOptionsPage();
 });
+chrome.runtime.onStartup.addListener(createMenus);

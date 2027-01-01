@@ -29,6 +29,8 @@ export function snapshotToText(s: PageSnapshot): string {
     if (e.checked !== undefined) parts.push(e.checked ? "checked" : "unchecked");
     if (e.value) parts.push(`value="${e.value}"`);
     if (e.options) parts.push(`options=[${e.options.map((o) => `"${o}"`).join(", ")}]`);
+    if (e.media) parts.push(`${e.media.tag}${e.media.duration ? ` ${e.media.duration}s` : ""}${e.media.paused ? "" : " playing"}${e.media.captcha ? " CAPTCHA(never transcribe)" : ""}`);
+    if (e.enterSubmits) parts.push("(Enter sends the form)");
     if (e.href && e.kind === "link") parts.push(`href=${e.href.slice(0, 120)}`);
     lines.push("  " + parts.join(" "));
   }

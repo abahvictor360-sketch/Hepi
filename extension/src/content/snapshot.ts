@@ -1,4 +1,5 @@
 // Builds a compact, privacy-safe description of the page for the AI.
+import { isImportantLabel } from "../shared/safety";
 import type { Blocker, ElementKind, PageSnapshot, SnapshotElement } from "../shared/types";
 
 export const HEPI_ATTR = "data-hepi-id";
@@ -241,12 +242,53 @@ export function describeElement(el: HTMLElement): SnapshotElement {
   } else if (kind === "editable") {
     out.value = clean(el.textContent, 1500);
   }
+  if (el instanceof HTMLInputElement && el.form && !["checkbox", "radio", "file", "submit", "button", "reset", "image"].includes(el.type)) {
+    if (formHasImportantSubmit(el.form)) out.enterSubmits = true;
+  }
   const hint = hintFor(el, kind);
   if (hint) out.hint = hint;
   if (kind === "select" && !(el instanceof HTMLSelectElement)) {
     out.value = clean((el as HTMLElement).textContent, 80);
   }
   return out;
+}
+
+function formHasImportantSubmit(form: HTMLFormElement): boolean {
+  const buttons = Array.from(form.querySelectorAll<HTMLElement>('button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]'));
+  return buttons.some((b) => isImportantLabel(labelFor(b)));
+}
+
+const CAPTCHA_HINT = /captcha|recaptcha|hcaptcha|turnstile|arkose|funcaptcha|are you (a )?(human|robot)|not a robot/i;
+
+/** Is this audio/video part of a CAPTCHA ("type the words you hear")? Hepi never solves those. */
+export function isCaptchaMedia(el: HTMLElement): boolean {
+  if (CAPTCHA_HINT.test(location.href)) return true;
+  const src = (el as HTMLMediaElement).currentSrc || el.getAttribute("src") || "";
+  if (CAPTCHA_HINT.test(src)) return true;
+  let node: Element | null = el;
+  for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
+    const hay = `${node.id} ${node.getAttribute("class") ?? ""} ${node.getAttribute("aria-label") ?? ""} ${node.getAttribute("title") ?? ""}`;
+    if (CAPTCHA_HINT.test(hay)) return true;
+  }
+  const around = el.closest("form, section, div")?.textContent ?? "";
+  return /(type|enter) (the )?(words|numbers|digits|letters|characters) you hear/i.test(around) || CAPTCHA_HINT.test(around.slice(0, 2000));
+}
+
+function describeMedia(el: HTMLMediaElement): SnapshotElement {
+  const tag = el instanceof HTMLVideoElement ? "video" : "audio";
+  const label =
+    clean(el.getAttribute("aria-label") || el.getAttribute("title") || "") ||
+    clean(el.closest("figure")?.querySelector("figcaption")?.textContent) ||
+    nearbyText(el) ||
+    (tag === "video" ? "Video" : "Audio");
+  const src = el.currentSrc || el.src || el.querySelector("source")?.src || "";
+  const duration = Number.isFinite(el.duration) ? Math.round(el.duration) : 0;
+  return {
+    id: idFor(el),
+    kind: "media",
+    label,
+    media: { tag, src: src.slice(0, 300), duration, paused: el.paused, ...(isCaptchaMedia(el) ? { captcha: true } : {}) },
+  };
 }
 
 function detectBlockers(elements: SnapshotElement[]): Blocker[] {
@@ -301,6 +343,15 @@ export function takeSnapshot(): PageSnapshot {
     elements.push(describeElement(el));
   }
 
+  // Audio and video: custom players often hide the real element, so include hidden ones that have a source.
+  for (const m of Array.from(document.querySelectorAll<HTMLMediaElement>("audio, video"))) {
+    if (elements.length >= MAX_ELEMENTS) break;
+    if (m.closest(`#${HEPI_HOST_ID}`)) continue;
+    const hasSource = Boolean(m.currentSrc || m.src || m.querySelector("source[src]") || m.srcObject);
+    if (!hasSource) continue;
+    elements.push(describeMedia(m));
+  }
+
   const headings = Array.from(document.querySelectorAll("h1, h2, h3, legend"))
     .filter((h) => isVisible(h))
     .map((h) => textOf(h))
@@ -320,4 +371,18 @@ export function takeSnapshot(): PageSnapshot {
     blockers: detectBlockers(elements),
     viewport: { width: window.innerWidth, height: window.innerHeight },
   };
+}
+
+/** The exact, full text of a field (the snapshot shortens long values). */
+export function readText(id: string): { ok: boolean; message: string; text?: string } {
+  const el = findById(id);
+  if (!el) return { ok: false, message: `Element ${id} is no longer on the page.` };
+  const d = describeElement(el);
+  if (d.sensitive) return { ok: false, message: "This is a password or payment field. Hepi doesn't read those." };
+  let text: string;
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) text = el.value;
+  else if (el.isContentEditable) text = el.innerText ?? el.textContent ?? "";
+  else text = el.innerText ?? el.textContent ?? "";
+  const max = 20000;
+  return { ok: true, message: text.length > max ? `Showing the first ${max} of ${text.length} characters.` : "", text: text.slice(0, max) };
 }

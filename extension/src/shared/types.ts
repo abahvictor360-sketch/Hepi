@@ -32,6 +32,22 @@ export interface Settings {
   disabledSites: string[]; // hostnames where Hepi stays hidden
   apiBaseUrl: string; // blank = default Anthropic API. Used for local testing.
   guideIntervalSec: number; // minimum seconds between Guide me updates
+  // Which AI does the thinking: Claude with the user's key, or a model running on this computer.
+  provider: "claude" | "local";
+  localKind: "ollama" | "openai"; // Ollama's own API, or any OpenAI-compatible server (LM Studio, llama.cpp, Jan…)
+  localUrl: string;
+  localModel: string;
+  localApiKey: string; // optional; most local servers need none
+  localVision: boolean; // the local model can read screenshots
+  // Listening to audio and video.
+  speechEngine: "browser" | "server"; // Whisper inside the browser, or a speech server
+  speechModel: string; // browser Whisper model
+  speechUrl: string; // OpenAI-compatible speech server, e.g. http://localhost:8000/v1
+  speechServerModel: string;
+  speechLanguage: string; // "" = detect
+  // The user's own instructions for Hepi.
+  userRules: string;
+  siteRules: Record<string, string>; // host → rules for that site
 }
 
 export type DocumentKind = "cv" | "resume" | "cover_letter" | "certificate" | "other";
@@ -63,7 +79,26 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledSites: [],
   apiBaseUrl: "",
   guideIntervalSec: 30,
+  provider: "claude",
+  localKind: "ollama",
+  localUrl: "http://localhost:11434",
+  localModel: "",
+  localApiKey: "",
+  localVision: false,
+  speechEngine: "browser",
+  speechModel: "onnx-community/whisper-base",
+  speechUrl: "http://localhost:8000/v1",
+  speechServerModel: "whisper-1",
+  speechLanguage: "",
+  userRules: "",
+  siteRules: {},
 };
+
+export const SPEECH_MODELS = [
+  { id: "onnx-community/whisper-tiny", name: "Whisper tiny (fastest, ~40 MB download)" },
+  { id: "onnx-community/whisper-base", name: "Whisper base (good balance, ~80 MB, default)" },
+  { id: "onnx-community/whisper-small", name: "Whisper small (most accurate, ~250 MB)" },
+];
 
 export const EMPTY_PROFILE: Profile = {
   fullName: "",
@@ -98,6 +133,7 @@ export type ElementKind =
   | "button"
   | "link"
   | "editable"
+  | "media"
   | "other";
 
 export interface SnapshotElement {
@@ -118,6 +154,8 @@ export interface SnapshotElement {
   href?: string;
   frameUrl?: string; // set for elements inside an embedded frame
   hint?: string; // how to fill it, e.g. "searchable dropdown" or "date"
+  enterSubmits?: boolean; // pressing Enter here would send a form with an important submit button
+  media?: { tag: "audio" | "video"; src: string; duration: number; paused: boolean; captcha?: boolean };
 }
 
 export type Blocker = "captcha" | "login" | "payment";
@@ -143,8 +181,34 @@ export type PageAction =
   | { type: "click"; id: string }
   | { type: "scroll"; direction: "up" | "down" }
   | { type: "attach"; id: string; name: string; mime: string; data: string }
+  | { type: "edit"; id: string; edits: TextEdit[] }
+  | { type: "key"; id: string; key: AllowedKey }
+  | { type: "navigate"; url: string }
+  | { type: "back" }
   | { type: "highlight"; id: string; label: string }
   | { type: "clearHighlight" };
+
+/** One correction in existing text: replace the exact words `find` with `replace`. */
+export interface TextEdit {
+  find: string;
+  replace: string;
+  reason?: string;
+}
+
+export const ALLOWED_KEYS = ["Enter", "Tab", "Escape", "ArrowDown", "ArrowUp", "Space"] as const;
+export type AllowedKey = (typeof ALLOWED_KEYS)[number];
+
+/** Audio pulled from a page, ready to transcribe. */
+export type AudioSource =
+  | { kind: "url"; url: string } // the extension can download it
+  | { kind: "bytes"; data: string; mime: string } // downloaded by the page (blob: URL)
+  | { kind: "pcm"; data: string; sampleRate: number }; // recorded while playing; Float32 mono, base64
+
+export interface AudioGrab {
+  ok: boolean;
+  message: string;
+  source?: AudioSource;
+}
 
 export interface ActionResult {
   ok: boolean;
@@ -173,7 +237,7 @@ export interface FilledField {
 
 export type NeedsYou =
   | { kind: "question"; id: string; question: string }
-  | { kind: "approval"; id: string; title: string; detail: string; review?: FilledField[] }
+  | { kind: "approval"; id: string; title: string; detail: string; review?: FilledField[]; edits?: TextEdit[] }
   | { kind: "upload"; id: string; what: string }
   | { kind: "handover"; id: string; reason: string };
 
@@ -245,14 +309,18 @@ export type ToBackground =
   | { type: "openSettings"; section?: string }
   | { type: "guide"; on: boolean }
   | { type: "pageChanged" }
-  | { type: "showSuggestion"; elementId: string };
+  | { type: "showSuggestion"; elementId: string }
+  | { type: "contextTask"; goal: string };
 
 // background -> content
 export type ToContent =
   | { type: "view"; view: TaskView; mode: ControlMode; hasApiKey: boolean; guide: GuideView }
   | { type: "request"; requestId: string; op: "snapshot" }
   | { type: "request"; requestId: string; op: "act"; action: PageAction }
-  | { type: "togglePanel" };
+  | { type: "request"; requestId: string; op: "readText"; id: string }
+  | { type: "request"; requestId: string; op: "grabAudio"; id: string; maxSeconds: number; record: boolean }
+  | { type: "contextMenu"; action: "transcribe" | "proofread" }
+  | { type: "togglePanel"; open?: boolean };
 
 export interface LogEntry {
   at: number;

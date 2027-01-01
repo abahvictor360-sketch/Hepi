@@ -23,6 +23,8 @@
       <a href="#documents">My documents</a>
       <a href="#answers">Saved answers</a>
       <a href="#notes">Site notes</a>
+      <a href="#rules">My rules</a>
+      <a href="#speech">Listening</a>
       <a href="#control">Control</a>
       <a href="#log">Activity log</a>
       <a href="#data">Your data</a>
@@ -31,19 +33,62 @@
     <main id="main">
       <section id="start" aria-labelledby="start-h">
         <h2 id="start-h">Getting started</h2>
-        <p class="muted">Hepi uses Claude to read pages and decide what to do. It needs your own Claude API key. You pay Anthropic directly for what you use, and Hepi shows an estimated cost for each task.</p>
-        <div class="field">
-          <label for="apiKey">Claude API key</label>
-          <div class="row">
-            <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />
-            <button type="button" class="btn" id="toggleKey" aria-pressed="false">Show</button>
+        <p class="muted">Hepi needs an AI to read pages and decide what to do. Use Claude with your own API key (best results, you pay Anthropic for what you use), or a free AI model that runs on your own computer (no key, works offline).</p>
+        <fieldset class="field">
+          <legend>Which AI should Hepi use?</legend>
+          <label class="choice"><input type="radio" name="provider" value="claude" /> <span><strong>Claude</strong> (recommended): most accurate. Needs a Claude API key.</span></label>
+          <label class="choice"><input type="radio" name="provider" value="local" /> <span><strong>Local model</strong>: free and private, runs on this computer with Ollama or LM Studio. Slower and less accurate on hard pages.</span></label>
+        </fieldset>
+
+        <div id="claudeBox" class="group">
+          <div class="field">
+            <label for="apiKey">Claude API key</label>
+            <div class="row">
+              <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" />
+              <button type="button" class="btn" id="toggleKey" aria-pressed="false">Show</button>
+            </div>
+            <p class="hint">Create a key at console.anthropic.com under API keys. It is sent only to Anthropic.</p>
           </div>
-          <p class="hint">Create a key at console.anthropic.com under API keys. It is sent only to Anthropic.</p>
+          <div class="field">
+            <label for="model">Claude model</label>
+            <select id="model"></select>
+          </div>
         </div>
-        <div class="field">
-          <label for="model">AI model</label>
-          <select id="model"></select>
+
+        <div id="localBox" class="group" hidden>
+          <div class="grid">
+            <div class="field">
+              <label for="localKind">Model app</label>
+              <select id="localKind">
+                <option value="ollama">Ollama</option>
+                <option value="openai">LM Studio, llama.cpp, Jan or other (OpenAI-compatible)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="localUrl">Address</label>
+              <input id="localUrl" spellcheck="false" placeholder="http://localhost:11434" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="localModel">Model</label>
+            <div class="row">
+              <input id="localModel" list="localModels" spellcheck="false" placeholder="e.g. qwen3:8b" />
+              <datalist id="localModels"></datalist>
+              <button type="button" class="btn" id="findModels">Find my models</button>
+            </div>
+            <p class="hint">Pick a model that can use tools, such as <strong>qwen3</strong>, <strong>llama3.1</strong> or <strong>mistral-small</strong>. With Ollama: install it from ollama.com, then run <kbd>ollama pull qwen3:8b</kbd>.</p>
+          </div>
+          <label class="choice"><input type="checkbox" id="localVision" /> <span>This model can see screenshots (for example qwen2.5-vl or gemma3). Helps Guide me with charts.</span></label>
+          <details>
+            <summary>More options</summary>
+            <div class="field">
+              <label for="localApiKey">Server key <span class="opt">(optional; most local apps need none)</span></label>
+              <input id="localApiKey" type="password" autocomplete="off" spellcheck="false" />
+            </div>
+            <p class="hint">If Ollama refuses Hepi, start it with <kbd>OLLAMA_ORIGINS=chrome-extension://*</kbd>. Hepi only talks to addresses on this computer that you enter here.</p>
+          </details>
         </div>
+
         <div class="row">
           <button type="button" class="btn primary" id="saveKey">Save</button>
           <button type="button" class="btn" id="testKey">Test connection</button>
@@ -85,7 +130,7 @@
               <input id="cvFile" type="file" accept="application/pdf" class="visually-hidden" />
               <span class="status" id="cvStatus" role="status"></span>
             </div>
-            <p class="hint">Reading a PDF sends it to Claude once to turn it into text. Check the result before saving.</p>
+            <p class="hint">With Claude, a PDF is sent to Claude once to turn it into text; with a local model it is read on this computer. Check the result before saving.</p>
           </div>
 
           <div class="grid">
@@ -127,7 +172,7 @@
           </div>
         </div>
         <span class="status" id="docStatus" role="status"></span>
-        <p class="hint">Word and text files are read in your browser. A PDF is sent to Claude once to read its text. Files stay in this browser.</p>
+        <p class="hint">Word and text files are read in your browser. A PDF is read by Claude if you use Claude, otherwise in your browser. Files stay in this browser.</p>
       </section>
 
       <section id="answers" aria-labelledby="answers-h">
@@ -145,6 +190,67 @@
         <h2 id="notes-h">Site notes</h2>
         <p class="muted">Tips Hepi saved about how websites work, such as "Country is a searchable dropdown". They help it go faster next time. They never contain your personal details.</p>
         <ul id="noteList" class="list" aria-label="Site notes" data-empty="No site notes yet."></ul>
+      </section>
+
+      <section id="rules" aria-labelledby="rules-h">
+        <h2 id="rules-h">My rules</h2>
+        <p class="muted">Tell Hepi how you want it to work. It follows these on every page, together with its safety rules (which always come first).</p>
+        <div class="field">
+          <label for="userRules">Rules for every site</label>
+          <textarea id="userRules" rows="6" placeholder="e.g.&#10;Always write in British English.&#10;Keep answers under 100 words.&#10;Never tick newsletter or marketing boxes.&#10;Ask me before choosing a start date."></textarea>
+        </div>
+        <h3>Rules for one site</h3>
+        <ul id="siteRuleList" class="list" aria-label="Rules for particular sites" data-empty="No site rules yet."></ul>
+        <form id="siteRuleForm" class="grid">
+          <div class="field"><label for="ruleSite">Site</label><input id="ruleSite" placeholder="e.g. jobs.example.com" spellcheck="false" /></div>
+          <div class="field wide"><label for="ruleText">Rules</label><textarea id="ruleText" rows="2" placeholder="e.g. Use my work email here."></textarea></div>
+          <div class="row"><button type="submit" class="btn">Add site rules</button></div>
+        </form>
+        <div class="row">
+          <button type="button" class="btn primary" id="saveRules">Save rules</button>
+          <span class="status" id="rulesStatus" role="status"></span>
+        </div>
+      </section>
+
+      <section id="speech" aria-labelledby="speech-h">
+        <h2 id="speech-h">Listening</h2>
+        <p class="muted">Hepi can listen to audio and video on a page, write down what is said, and type it where you want. Right-click a player and choose <strong>Transcribe with Hepi</strong>, or ask in the panel. Hepi never does audio CAPTCHAs.</p>
+        <fieldset class="field">
+          <legend>Speech engine</legend>
+          <label class="choice"><input type="radio" name="speechEngine" value="browser" /> <span><strong>In this browser</strong> (recommended): Hepi downloads a Whisper speech model once, then it works offline. Audio never leaves your computer.</span></label>
+          <label class="choice"><input type="radio" name="speechEngine" value="server" /> <span><strong>Speech server</strong>: send audio to a Whisper server you run (OpenAI-compatible, e.g. speaches or LocalAI).</span></label>
+        </fieldset>
+        <div class="grid">
+          <div class="field" id="speechModelField">
+            <label for="speechModel">Speech model</label>
+            <select id="speechModel"></select>
+          </div>
+          <div class="field">
+            <label for="speechLanguage">Language</label>
+            <select id="speechLanguage">
+              <option value="">Detect automatically</option>
+              <option value="en">English</option>
+              <option value="fr">French</option>
+              <option value="es">Spanish</option>
+              <option value="pt">Portuguese</option>
+              <option value="de">German</option>
+              <option value="ar">Arabic</option>
+              <option value="yo">Yoruba</option>
+              <option value="ha">Hausa</option>
+              <option value="sw">Swahili</option>
+              <option value="zh">Chinese</option>
+              <option value="hi">Hindi</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid" id="speechServerFields" hidden>
+          <div class="field"><label for="speechUrl">Server address</label><input id="speechUrl" spellcheck="false" placeholder="http://localhost:8000/v1" /></div>
+          <div class="field"><label for="speechServerModel">Server model</label><input id="speechServerModel" spellcheck="false" placeholder="whisper-1" /></div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn primary" id="saveSpeech">Save</button>
+          <span class="status" id="speechStatus" role="status"></span>
+        </div>
       </section>
 
       <section id="control" aria-labelledby="control-h">

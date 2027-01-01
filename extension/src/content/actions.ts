@@ -1,5 +1,6 @@
 // Performs actions on the page the way real input would arrive, so frameworks notice the change.
-import type { ActionResult, PageAction } from "../shared/types";
+import { locate } from "../shared/edits";
+import type { ActionResult, PageAction, TextEdit } from "../shared/types";
 import { findById, isComboInput, isVisible, labelFor } from "./snapshot";
 
 export interface ActionHooks {
@@ -189,6 +190,128 @@ export function chooseOption(options: { text: string; value: string }[], wanted:
   return i;
 }
 
+/** Replace a range in a text field so the page's own undo (Ctrl+Z) still works. */
+function replaceInField(el: HTMLInputElement | HTMLTextAreaElement, start: number, end: number, text: string): boolean {
+  el.focus();
+  try {
+    el.setSelectionRange(start, end);
+    if (document.execCommand?.("insertText", false, text)) return true;
+  } catch {
+    /* some input types (email) have no selection API */
+  }
+  const next = el.value.slice(0, start) + text + el.value.slice(end);
+  setNativeValue(el, next);
+  el.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertReplacementText" }));
+  return true;
+}
+
+/** Map offsets in an editable box's text to its text nodes, so one passage can be selected and replaced. */
+function textNodes(root: HTMLElement): { node: Text; start: number }[] {
+  const out: { node: Text; start: number }[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let pos = 0;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    out.push({ node: n as Text, start: pos });
+    pos += (n as Text).data.length;
+  }
+  return out;
+}
+
+function pointAt(nodes: { node: Text; start: number }[], offset: number, preferEnd: boolean): [Text, number] | null {
+  for (let i = 0; i < nodes.length; i++) {
+    const { node, start } = nodes[i];
+    const end = start + node.data.length;
+    if (offset < end || (offset === end && (preferEnd || i === nodes.length - 1))) return [node, offset - start];
+  }
+  return null;
+}
+
+function replaceInEditable(root: HTMLElement, at: { start: number; end: number }, text: string): boolean {
+  const nodes = textNodes(root);
+  const a = pointAt(nodes, at.start, false);
+  const b = pointAt(nodes, at.end, true);
+  if (!a || !b) return false;
+  const range = document.createRange();
+  range.setStart(a[0], a[1]);
+  range.setEnd(b[0], b[1]);
+  root.focus();
+  const sel = getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(range);
+  // Rich editors (Gmail, Notion-style editors) handle insertText themselves and keep their undo history.
+  if (document.execCommand?.("insertText", false, text)) return true;
+  range.deleteContents();
+  if (text) range.insertNode(document.createTextNode(text));
+  root.normalize();
+  root.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertReplacementText" }));
+  return true;
+}
+
+function isEditableBox(el: HTMLElement) {
+  return el.isContentEditable || ["", "true", "plaintext-only"].includes(el.getAttribute("contenteditable") ?? "-");
+}
+
+export function applyEditsToElement(el: HTMLElement, edits: TextEdit[]): ActionResult {
+  const label = labelFor(el) || "the text box";
+  let done = 0;
+  for (const [i, e] of edits.entries()) {
+    const prefix = edits.length > 1 ? `Edit ${i + 1}: ` : "";
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      const at = locate(el.value, e.find);
+      if ("error" in at) return { ok: done > 0, message: `${done ? `Made ${done} correction(s), then stopped. ` : ""}${prefix}${at.error}` };
+      replaceInField(el, at.start, at.end, e.replace);
+    } else if (isEditableBox(el)) {
+      const full = textNodes(el).map((n) => n.node.data).join("");
+      const at = locate(full, e.find, true);
+      if ("error" in at) return { ok: done > 0, message: `${done ? `Made ${done} correction(s), then stopped. ` : ""}${prefix}${at.error}` };
+      if (!replaceInEditable(el, at, e.replace)) return { ok: false, message: `${prefix}Couldn't change that passage.` };
+    } else {
+      return { ok: false, message: `"${label}" is not a text box.` };
+    }
+    done++;
+  }
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  el.blur?.();
+  return { ok: true, message: `Made ${done} correction${done === 1 ? "" : "s"} in "${label}". The user can press Ctrl+Z in the box to undo.` };
+}
+
+const KEY_CODES: Record<string, [string, number]> = {
+  Enter: ["Enter", 13],
+  Tab: ["Tab", 9],
+  Escape: ["Escape", 27],
+  ArrowDown: ["ArrowDown", 40],
+  ArrowUp: ["ArrowUp", 38],
+  Space: ["Space", 32],
+};
+
+function focusNext(from: HTMLElement) {
+  const all = Array.from(
+    document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'),
+  ).filter((x) => !(x as HTMLInputElement).disabled && isVisible(x) && x.tabIndex >= 0);
+  const i = all.indexOf(from);
+  all[i + 1]?.focus();
+}
+
+async function pressKey(el: HTMLElement, key: string, label: string, hooks: ActionHooks): Promise<ActionResult> {
+  const [code, keyCode] = KEY_CODES[key] ?? [key, 0];
+  const k = key === "Space" ? " " : key;
+  el.focus();
+  const before = location.href;
+  const init = { key: k, code, keyCode, which: keyCode, bubbles: true, cancelable: true };
+  const down = el.dispatchEvent(new KeyboardEvent("keydown", init));
+  if (key === "Enter") el.dispatchEvent(new KeyboardEvent("keypress", init));
+  el.dispatchEvent(new KeyboardEvent("keyup", init));
+  // Synthetic key events don't trigger the browser's default action, so do the usual thing ourselves.
+  if (down) {
+    if (key === "Enter" && el instanceof HTMLInputElement && el.form) el.form.requestSubmit();
+    else if ((key === "Enter" || key === "Space") && (el instanceof HTMLButtonElement || el.getAttribute("role") === "button" || el instanceof HTMLAnchorElement)) el.click();
+    else if (key === "Space" && el instanceof HTMLInputElement && ["checkbox", "radio"].includes(el.type)) el.click();
+    else if (key === "Tab") focusNext(el);
+  }
+  await hooks.pace(400);
+  return { ok: true, message: `Pressed ${key} in "${label}"`, navigated: location.href !== before };
+}
+
 export async function performAction(action: PageAction, hooks: ActionHooks = noHooks): Promise<ActionResult> {
   if (action.type === "clearHighlight") {
     hooks.highlight(null, "");
@@ -198,6 +321,10 @@ export async function performAction(action: PageAction, hooks: ActionHooks = noH
     window.scrollBy?.({ top: (action.direction === "down" ? 1 : -1) * window.innerHeight * 0.8, behavior: "smooth" });
     await hooks.pace(400);
     return { ok: true, message: `Scrolled ${action.direction}` };
+  }
+
+  if (action.type === "navigate" || action.type === "back") {
+    return { ok: false, message: "Page navigation is done by the browser, not the page." };
   }
 
   const el = findById(action.id);
@@ -315,6 +442,18 @@ export async function performAction(action: PageAction, hooks: ActionHooks = noH
       fire(el, "change");
       const ok = el.files?.[0]?.name === action.name;
       return ok ? { ok: true, message: `Attached ${action.name} to "${label}"` } : { ok: false, message: `The page did not accept the file in "${label}".` };
+    }
+
+    case "edit": {
+      hooks.highlight(el, `Correcting ${label}…`);
+      await hooks.pace(300);
+      return applyEditsToElement(el, action.edits);
+    }
+
+    case "key": {
+      hooks.highlight(el, `Pressing ${action.key}…`);
+      await hooks.pace(200);
+      return pressKey(el, action.key, label, hooks);
     }
 
     case "click": {

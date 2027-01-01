@@ -1,5 +1,5 @@
 // The Hepi overlay: a draggable bubble, the floating panel and the on-page focus ring.
-import type { ControlMode, FilledField, GuideView, NeedsYou, StepItem, TaskView, ToBackground } from "../shared/types";
+import type { ControlMode, FilledField, GuideView, NeedsYou, StepItem, TaskView, TextEdit, ToBackground } from "../shared/types";
 import { GUIDE_OFF, IDLE_VIEW } from "../shared/types";
 import { ICONS, MARK } from "./icons";
 import { PANEL_CSS } from "./panel.css";
@@ -256,6 +256,8 @@ export class Panel {
     return `${guideOn ? "" : `<div class="notice">Hi! I can fill in forms and do tasks on this page, or press the eye to have me watch the page and suggest what to do. You stay in control: I'll ask before anything important.</div>`}
       <div class="quick">
         <button class="btn primary" data-goal="Fill in this form for me using my profile, page by page. Show me everything for review before it is submitted.">${ICONS.form}Fill this form</button>
+        <button class="btn" data-goal="Find the text box I was writing in (or the main one on this page) and proofread it. Fix spelling, grammar and punctuation with correct_text, keeping my meaning and tone.">${ICONS.pen}Fix my writing</button>
+        <button class="btn" data-goal="Find the audio or video on this page, listen to it and show me a transcript. Then ask me whether to type it somewhere.">${ICONS.ear}Transcribe audio</button>
         <button class="btn" data-goal="What is on this page? Give me a short summary of what I can do here.">${ICONS.eye}What's on this page?</button>
       </div>`;
   }
@@ -295,6 +297,7 @@ export class Panel {
           <div class="q">${esc(n.title)}</div>
           ${n.detail ? `<div class="detail">${esc(n.detail)}</div>` : ""}
           ${n.review?.length ? this.reviewBlock(n.review) : ""}
+          ${n.edits?.length ? this.editsBlock(n.edits) : ""}
           <div class="row"><button class="btn attention" data-act="approve" data-id="${n.id}">Approve</button>
           <button class="btn" data-act="deny" data-id="${n.id}">Not now</button></div>
         </div>`;
@@ -312,6 +315,15 @@ export class Panel {
           <div class="row"><button class="btn attention" data-act="continue" data-id="${n.id}">Continue</button></div>
         </div>`;
     }
+  }
+
+  private editsBlock(edits: TextEdit[]) {
+    const items = edits
+      .map(
+        (e) => `<li><del><span class="sr">Remove: </span>${esc(e.find)}</del><span aria-hidden="true" class="arrow">→</span><ins><span class="sr">Add: </span>${esc(e.replace || "(nothing)")}</ins>${e.reason ? `<span class="why">${esc(e.reason)}</span>` : ""}</li>`,
+      )
+      .join("");
+    return `<ol class="edits" tabindex="0" aria-label="Changes Hepi wants to make">${items}</ol>`;
   }
 
   private reviewBlock(fields: FilledField[]) {

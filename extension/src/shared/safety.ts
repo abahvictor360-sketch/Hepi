@@ -12,6 +12,11 @@ const STEP_NAV = /^\s*(next|continue|back|previous|prev|save (and|&) continue|sa
 // Always need the user's approval, in every mode.
 const IMPORTANT = /\b(submit|apply|send|pay|payment|purchase|buy|order|checkout|check out|confirm|delete|remove|erase|post|publish|sign ?up|register|create account|agree|i accept|accept (the )?terms|transfer|donate|subscribe|unsubscribe|book|reserve|finish|complete application|place)\b/i;
 
+/** Does a button label mean a final, important action (submit, pay, delete…)? */
+export function isImportantLabel(label: string): boolean {
+  return IMPORTANT.test(label) && !isStepNavigation(label);
+}
+
 export function isStepNavigation(label: string): boolean {
   return STEP_NAV.test(label) && !IMPORTANT.test(label.replace(/^\s*(save (and|&) continue|save (and|&) next)/i, ""));
 }
@@ -37,7 +42,21 @@ export function checkAction(
     return { decision: "block", reason: "Hepi is in Watch mode, so it can only read the page, not change it." };
   }
 
-  if (action.type === "scroll") return { decision: "allow" };
+  if (action.type === "scroll" || action.type === "back") return { decision: "allow" };
+
+  if (action.type === "navigate") {
+    let url: URL;
+    try {
+      url = new URL(action.url);
+    } catch {
+      return { decision: "block", reason: `"${action.url}" isn't a full web address. Use one starting with https://.` };
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return { decision: "block", reason: "Hepi only opens normal web pages (http or https addresses)." };
+    }
+    if (url.host !== pageHost) return { decision: "confirm", reason: `Go to another site (${url.host})`, important: false };
+    return { decision: "allow" };
+  }
 
   if (!el) return { decision: "block", reason: `No element with id ${"id" in action ? action.id : "?"} on the current page. Use the latest snapshot.` };
   if (el.disabled) return { decision: "block", reason: `"${el.label}" is disabled on the page.` };
@@ -47,6 +66,27 @@ export function checkAction(
       decision: "block",
       reason: `"${el.label}" is a password or payment field. Hepi never fills these. Use hand_over so the user can do it.`,
     };
+  }
+
+  if (action.type === "edit") {
+    if (!["text", "textarea", "editable", "email", "url"].includes(el.kind)) {
+      return { decision: "block", reason: `"${el.label}" is not a text box, so there is no text to correct.` };
+    }
+    if (!action.edits.length) return { decision: "block", reason: "No corrections were given." };
+    // Changing words the user wrote: show them the changes first unless they chose Auto.
+    if (mode === "confirm") return { decision: "confirm", reason: `Make ${action.edits.length} correction${action.edits.length === 1 ? "" : "s"} in "${truncate(el.label, 60)}"`, important: false };
+    return { decision: "allow" };
+  }
+
+  if (action.type === "key") {
+    if (action.key === "Enter" && el.enterSubmits) {
+      return { decision: "confirm", reason: `Press Enter in "${truncate(el.label, 60)}" (this sends the form)`, important: true };
+    }
+    if (action.key === "Enter" || action.key === "Space") {
+      // On a button, a key press is a click: same rules.
+      if (el.kind === "button" || el.kind === "link") return checkAction({ type: "click", id: action.id }, el, mode, pageHost);
+    }
+    return { decision: "allow" };
   }
 
   if (action.type === "attach") {

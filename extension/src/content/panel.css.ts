@@ -208,6 +208,13 @@ select.mode {
 .card .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .card label.remember { font-size: 12px; color: var(--hepi-muted); display: flex; align-items: center; gap: 6px; cursor: pointer; }
 
+.edits { list-style: none; margin: 0; padding: 6px 0 0; max-height: 220px; overflow-y: auto; border-top: 1px solid var(--hepi-border); font-size: 13px; }
+.edits li { padding: 4px 0; overflow-wrap: anywhere; }
+.edits del { color: var(--hepi-danger, #b42318); text-decoration: line-through; }
+.edits ins { color: var(--hepi-success, #067647); text-decoration: none; font-weight: 600; }
+.edits .arrow { margin: 0 6px; color: var(--hepi-muted); }
+.edits .why { display: block; font-size: 11px; color: var(--hepi-muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .review { max-height: 220px; overflow-y: auto; border-top: 1px solid var(--hepi-border); padding-top: 6px; }
 .review h4 { margin: 6px 0 2px; font-size: 12px; color: var(--hepi-muted); font-weight: 600; }
 .review dl { margin: 0; display: grid; grid-template-columns: minmax(80px, 40%) 1fr; gap: 2px 8px; font-size: 12px; }

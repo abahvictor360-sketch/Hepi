@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hepi",
   "version": "0.1.0",
-  "description": "Your AI assistant on top of any page. Fills in forms and does tasks for you, and asks before anything important.",
+  "description": "Your AI assistant on top of any page. Does tasks, fills in forms, listens to audio and fixes your writing, and asks before anything important. Works with Claude or a free local model.",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/16.png",
@@ -38,7 +38,10 @@
   "options_page": "options.html",
   "permissions": [
     "storage",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "offscreen",
+    "contextMenus",
+    "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
     "https://api.anthropic.com/*",
@@ -51,5 +54,8 @@
       },
       "description": "Open or close the Hepi panel"
     }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   }
 }

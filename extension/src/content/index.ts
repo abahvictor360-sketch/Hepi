@@ -5,7 +5,8 @@ import type { ToBackground, ToContent } from "../shared/types";
 import { performAction } from "./actions";
 import { Panel } from "./panel";
 import { Ring } from "./ring";
-import { HEPI_HOST_ID, takeSnapshot } from "./snapshot";
+import { grabAudio } from "./audio";
+import { HEPI_HOST_ID, describeElement, findById, idFor, readText, takeSnapshot } from "./snapshot";
 
 declare global {
   interface Window {
@@ -54,7 +55,7 @@ async function main() {
 
   async function onMessage(msg: ToContent) {
     if (msg.type === "togglePanel") {
-      if (isTop) ensurePanel().toggle();
+      if (isTop) ensurePanel().toggle(msg.open);
       return;
     }
     if (msg.type === "view") {
@@ -69,11 +70,21 @@ async function main() {
       }
       return;
     }
+    if (msg.type === "contextMenu") {
+      const goal = contextGoal(msg.action);
+      if (goal) send({ type: "contextTask", goal });
+      return;
+    }
     if (msg.type === "request") {
       let payload: unknown;
       try {
         if (msg.op === "snapshot") payload = takeSnapshot();
-        else payload = await performAction(msg.action, { highlight, pace });
+        else if (msg.op === "readText") payload = readText(msg.id);
+        else if (msg.op === "grabAudio") {
+          const el = findById(msg.id);
+          payload = await grabAudio(msg.id, msg.maxSeconds, msg.record, (label) => highlight(el, label));
+          highlight(null, "");
+        } else payload = await performAction(msg.action, { highlight, pace });
       } catch (err) {
         payload = { ok: false, message: `Error on page: ${(err as Error).message}` };
       }
@@ -91,6 +102,25 @@ async function main() {
       setTimeout(connect, 500);
     });
     port.postMessage({ type: "hello", url: location.href } satisfies ToBackground);
+  }
+
+  // Remember what the user right-clicked, for "Transcribe with Hepi" and "Fix my writing with Hepi".
+  let lastTarget: Element | null = null;
+  addEventListener("contextmenu", (e) => (lastTarget = e.composedPath()[0] as Element), true);
+  function contextGoal(action: "transcribe" | "proofread"): string {
+    const t = lastTarget instanceof Element ? lastTarget : null;
+    if (action === "transcribe") {
+      const media = t?.closest("audio, video") ?? (t?.querySelector?.("audio, video") as Element | null);
+      if (!(media instanceof HTMLMediaElement)) return "";
+      const kind = media instanceof HTMLVideoElement ? "video" : "audio";
+      return `Listen to the ${kind} [${idFor(media)}] and transcribe it. Show me the transcript, then ask me whether and where to type it.`;
+    }
+    const box = (t?.closest('textarea, input, [contenteditable=""], [contenteditable="true"]') ?? null) as HTMLElement | null;
+    const editable = box ?? (t instanceof HTMLElement && t.isContentEditable ? (t.closest("[contenteditable]") as HTMLElement) : null);
+    if (!editable) return "";
+    const d = describeElement(editable);
+    if (d.sensitive) return "";
+    return `Proofread the text in [${d.id}] ("${d.label.slice(0, 60)}"). Fix spelling, grammar and punctuation with correct_text. Keep my meaning, tone and formatting, and don't rewrite what is already correct.`;
   }
 
   if (isTop) ensurePanel();

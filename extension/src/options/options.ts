@@ -19,7 +19,9 @@ import {
   setSavedAnswers,
 } from "../shared/storage";
 import { MAX_DOC_BYTES, base64ToBytes, docxText, formatOf, newDocId, sizeLabel } from "../shared/docs";
-import { DOCUMENT_KINDS } from "../shared/types";
+import { DOCUMENT_KINDS, SPEECH_MODELS } from "../shared/types";
+import { listLocalModels, makeModelClient } from "../background/providers";
+import { pdfTextLocally } from "./pdf";
 import type { ControlMode, DocumentKind, Profile, Settings, StoredDocument } from "../shared/types";
 
 const $ = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
@@ -40,6 +42,23 @@ async function load() {
   model.innerHTML = MODELS.map((m) => `<option value="${m.id}">${m.name}</option>`).join("");
   model.value = settings.model;
   $("apiKey").value = settings.apiKey;
+  document.querySelectorAll<HTMLInputElement>('input[name="provider"]').forEach((r) => (r.checked = r.value === settings.provider));
+  $<HTMLSelectElement>("localKind").value = settings.localKind;
+  $("localUrl").value = settings.localUrl;
+  $("localModel").value = settings.localModel;
+  $("localApiKey").value = settings.localApiKey;
+  $("localVision").checked = settings.localVision;
+  showProvider();
+  $<HTMLTextAreaElement>("userRules").value = settings.userRules;
+  siteRules = { ...settings.siteRules };
+  renderSiteRules();
+  document.querySelectorAll<HTMLInputElement>('input[name="speechEngine"]').forEach((r) => (r.checked = r.value === settings.speechEngine));
+  $<HTMLSelectElement>("speechModel").innerHTML = SPEECH_MODELS.map((m) => `<option value="${m.id}">${m.name}</option>`).join("");
+  $<HTMLSelectElement>("speechModel").value = settings.speechModel;
+  $<HTMLSelectElement>("speechLanguage").value = settings.speechLanguage;
+  $("speechUrl").value = settings.speechUrl;
+  $("speechServerModel").value = settings.speechServerModel;
+  showSpeech();
   $("apiBaseUrl").value = settings.apiBaseUrl;
   document.querySelectorAll<HTMLInputElement>('input[name="mode"]').forEach((r) => (r.checked = r.value === settings.mode));
   $<HTMLTextAreaElement>("disabledSites").value = settings.disabledSites.join("\n");
@@ -129,6 +148,11 @@ async function renderDocuments() {
   }
 }
 
+/** Claude reads PDFs best; without a Claude key, Hepi reads them in the browser instead. */
+function usesClaude(s: Settings) {
+  return s.provider === "claude" && Boolean(s.apiKey);
+}
+
 async function readPdfText(settings: Settings, data: string): Promise<string> {
   const client = makeClient(settings);
   const res = await client.messages.create({
@@ -166,8 +190,7 @@ $("docFile").onchange = async () => {
     else if (format === "docx") text = docxText(base64ToBytes(data));
     else {
       const settings = await getSettings();
-      if (!settings.apiKey) throw new Error("Save your API key first, so Hepi can read the PDF.");
-      text = await readPdfText(settings, data);
+      text = usesClaude(settings) ? await readPdfText(settings, data) : await pdfTextLocally(base64ToBytes(data));
     }
     const kind = $<HTMLSelectElement>("docKind").value as DocumentKind;
     const doc: StoredDocument = {
@@ -255,9 +278,126 @@ $("toggleKey").onclick = () => {
   $("toggleKey").setAttribute("aria-pressed", String(show));
 };
 
+const radio = (name: string) => document.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? "";
+
+function showProvider() {
+  const local = radio("provider") === "local";
+  $("claudeBox").hidden = local;
+  $("localBox").hidden = !local;
+}
+document.querySelectorAll<HTMLInputElement>('input[name="provider"]').forEach((r) => (r.onchange = showProvider));
+
+function aiForm(): Partial<Settings> {
+  return {
+    provider: radio("provider") === "local" ? "local" : "claude",
+    apiKey: $("apiKey").value.trim(),
+    model: $<HTMLSelectElement>("model").value,
+    localKind: $<HTMLSelectElement>("localKind").value === "openai" ? "openai" : "ollama",
+    localUrl: $("localUrl").value.trim(),
+    localModel: $("localModel").value.trim(),
+    localApiKey: $("localApiKey").value.trim(),
+    localVision: $("localVision").checked,
+  };
+}
+
+$<HTMLSelectElement>("localKind").onchange = () => {
+  const url = $("localUrl");
+  const ollama = $<HTMLSelectElement>("localKind").value === "ollama";
+  if (!url.value || /:11434|:1234\/v1/.test(url.value)) url.value = ollama ? "http://localhost:11434" : "http://localhost:1234/v1";
+};
+
+$("findModels").onclick = async () => {
+  status("keyStatus", "Looking for models…");
+  try {
+    const models = await listLocalModels({ ...(await getSettings()), ...aiForm() } as Settings);
+    $("localModels").innerHTML = models.map((m) => `<option value="${m.replace(/"/g, "&quot;")}"></option>`).join("");
+    if (!$("localModel").value && models[0]) $("localModel").value = models[0];
+    status("keyStatus", models.length ? `Found ${models.length} model${models.length === 1 ? "" : "s"}: ${models.slice(0, 6).join(", ")}${models.length > 6 ? "…" : ""}` : "No models installed yet.", models.length ? "ok" : "err");
+  } catch (e) {
+    status("keyStatus", friendlyError(e), "err");
+  }
+};
+
 $("saveKey").onclick = async () => {
-  await saveSettings({ apiKey: $("apiKey").value.trim(), model: $<HTMLSelectElement>("model").value });
+  await saveSettings(aiForm());
   status("keyStatus", "Saved.", "ok");
+};
+
+// ---------- My rules ----------
+
+let siteRules: Record<string, string> = {};
+
+function renderSiteRules() {
+  const list = $("siteRuleList");
+  const hosts = Object.keys(siteRules).sort();
+  list.innerHTML = hosts
+    .map(
+      (h) => `<li><div><strong>${escapeHtml(h)}</strong><div class="muted">${escapeHtml(siteRules[h])}</div></div>
+        <button type="button" class="btn" data-host="${escapeHtml(h)}" aria-label="Delete rules for ${escapeHtml(h)}">Delete</button></li>`,
+    )
+    .join("");
+  list.querySelectorAll<HTMLButtonElement>("button[data-host]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        delete siteRules[b.dataset.host!];
+        await saveSettings({ siteRules });
+        renderSiteRules();
+        status("rulesStatus", "Deleted.", "ok");
+      }),
+  );
+}
+
+function escapeHtml(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+/** "https://www.jobs.example.com/apply" → "www.jobs.example.com" */
+export function hostFromInput(raw: string): string {
+  const t = raw.trim().toLowerCase();
+  if (!t) return "";
+  try {
+    return new URL(t.includes("://") ? t : `https://${t}`).host;
+  } catch {
+    return "";
+  }
+}
+
+$<HTMLFormElement>("siteRuleForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const host = hostFromInput($("ruleSite").value);
+  const text = $<HTMLTextAreaElement>("ruleText").value.trim();
+  if (!host || !text) return status("rulesStatus", "Enter a site and its rules.", "err");
+  siteRules[host] = text.slice(0, 2000);
+  await saveSettings({ siteRules });
+  $("ruleSite").value = "";
+  $<HTMLTextAreaElement>("ruleText").value = "";
+  renderSiteRules();
+  status("rulesStatus", `Saved rules for ${host}.`, "ok");
+};
+
+$("saveRules").onclick = async () => {
+  await saveSettings({ userRules: $<HTMLTextAreaElement>("userRules").value.slice(0, 4000), siteRules });
+  status("rulesStatus", "Rules saved.", "ok");
+};
+
+// ---------- Listening ----------
+
+function showSpeech() {
+  const server = radio("speechEngine") === "server";
+  $("speechServerFields").hidden = !server;
+  $("speechModelField").hidden = server;
+}
+document.querySelectorAll<HTMLInputElement>('input[name="speechEngine"]').forEach((r) => (r.onchange = showSpeech));
+
+$("saveSpeech").onclick = async () => {
+  await saveSettings({
+    speechEngine: radio("speechEngine") === "server" ? "server" : "browser",
+    speechModel: $<HTMLSelectElement>("speechModel").value,
+    speechLanguage: $<HTMLSelectElement>("speechLanguage").value,
+    speechUrl: $("speechUrl").value.trim(),
+    speechServerModel: $("speechServerModel").value.trim(),
+  });
+  status("speechStatus", "Saved.", "ok");
 };
 
 $("testKey").onclick = async () => {
@@ -265,16 +405,10 @@ $("testKey").onclick = async () => {
   btn.disabled = true;
   status("keyStatus", "Testing…");
   try {
-    const settings = { ...(await getSettings()), apiKey: $("apiKey").value.trim(), model: $<HTMLSelectElement>("model").value };
-    if (!settings.apiKey) throw new Error("Enter your API key first.");
-    const client = makeClient(settings);
-    await client.messages.create({
-      model: settings.model,
-      max_tokens: 64,
-      output_config: { effort: "low" },
-      messages: [{ role: "user", content: "Reply with the word OK." }],
-    });
-    status("keyStatus", "Connected. Hepi is ready.", "ok");
+    const settings = { ...(await getSettings()), ...aiForm() } as Settings;
+    const client = makeModelClient(settings);
+    await client.create({ system: "You are a connection test.", messages: [{ role: "user", content: "Reply with the word OK." }], maxTokens: 64, effort: "low" });
+    status("keyStatus", client.local ? `Connected to ${settings.localModel}. Hepi is ready (free, on this computer).` : "Connected. Hepi is ready.", "ok");
   } catch (e) {
     status("keyStatus", friendlyError(e), "err");
   } finally {
@@ -297,8 +431,12 @@ $("cvFile").onchange = async () => {
   status("cvStatus", "Reading your CV…");
   try {
     const settings = await getSettings();
-    if (!settings.apiKey) throw new Error("Save your API key first.");
     const data = await toBase64(file);
+    if (!usesClaude(settings)) {
+      $<HTMLTextAreaElement>("cvText").value = await pdfTextLocally(base64ToBytes(data));
+      status("cvStatus", "Done (read on this computer). Check the text, then press Save profile.", "ok");
+      return;
+    }
     const client = makeClient(settings);
     const res = await client.messages.create({
       model: settings.model,
