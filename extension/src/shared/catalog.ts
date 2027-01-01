@@ -64,7 +64,7 @@ export const CLOUD_SERVICES: CloudService[] = [
   },
   {
     id: "xai", name: "xAI Grok", url: "https://api.x.ai/v1", keyPage: "console.x.ai", keyHint: "xai-…",
-    models: ["grok-4", "grok-3-mini"], vision: true, json: "schema", note: "Paid per use.",
+    models: ["grok-4-latest"], vision: true, json: "schema", note: "Grok by xAI. \"-latest\" always means the newest stable Grok. Paid per use.",
   },
   {
     id: "custom", name: "Other (any OpenAI-compatible service)", url: "", keyPage: "", keyHint: "",

@@ -13,9 +13,19 @@ Hepi sits on top of any web page, reads it, and fills in forms or does tasks for
 3. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`).
 4. Turn on **Developer mode** (top right).
 5. Click **Load unpacked** and choose the `extension/dist` folder.
-6. The Hepi settings page opens. Add your Claude API key, press **Test connection**, then fill in **My profile** (paste your CV or read it from a PDF).
+6. The guided setup opens: choose your AI, fill in your profile, add your CV, set your rules. Each step has **Back** and **Next**, and you can skip any step.
 
-Get an API key at [console.anthropic.com](https://console.anthropic.com) → API keys. You pay Anthropic directly; the panel shows an estimated cost per task.
+If you have Hepi Desktop, it can do steps 3 to 5 for you: open its settings and press **Add to Chrome** (or Edge, Brave).
+
+**Choosing an AI:**
+- **Claude** (best results): get a key at [console.anthropic.com](https://console.anthropic.com). The panel shows an estimated cost per task.
+- **Free offline model:** no key; pick a model from the list and Hepi installs it (see below).
+- **Other AI service:** OpenAI, Google Gemini, OpenRouter, Groq, Mistral, DeepSeek or xAI Grok. **Just paste your key**: Hepi recognises the service from it and fills in its address and a good model. For Grok, see [../docs/GROK.md](../docs/GROK.md).
+
+Keys stay in this browser and go only to the service they belong to. **Download my data** never includes them.
+
+### Settings
+After setup, settings show one section at a time: pick one from the numbered menu, or move with **Back** / **Next** at the bottom. **Setup guide** (top right) runs the guided setup again.
 
 ## Use
 
@@ -26,14 +36,25 @@ Get an API key at [console.anthropic.com](https://console.anthropic.com) → API
 5. Before a final submit, Hepi shows everything it filled in for review. Nothing is submitted until you press **Approve**.
 6. Press **Stop** or **Esc** at any time.
 
-### Local models (no API key)
-In settings, under **Getting started**, choose **Local model** instead of Claude. Hepi then works with an AI running on your own computer, free and offline:
+### Free offline models (no API key)
+In settings, under **Getting started**, choose **Free offline model**. Hepi then works with an AI running on your own computer, free and without internet:
 
-1. Install [Ollama](https://ollama.com) (or LM Studio, llama.cpp or Jan, which use the OpenAI-style address).
-2. Download a model that can use tools, for example `ollama pull qwen3:8b`.
-3. Press **Find my models**, pick it, then **Test connection**.
+1. Install [Ollama](https://ollama.com) (free) and open it. If it's missing, Hepi says so and shows these steps.
+2. Pick a model from the list and press **Install**. A progress bar shows the download; when it's done, Hepi starts using the model. Already installed models have a **Use** button.
 
-Local models are slower and make more mistakes on hard pages than Claude; the safety rules are the same. Tick **This model can see screenshots** only for vision models (for example qwen2.5-vl or gemma3). If Ollama refuses the extension, start it with `OLLAMA_ORIGINS=chrome-extension://*`.
+| Model | Download | Best with | Notes |
+|---|---|---|---|
+| Qwen3 4B | 2.5 GB | 8 GB memory | Quick, for older laptops |
+| **Qwen3 8B** (recommended) | 5.2 GB | 16 GB | Best all-rounder |
+| Qwen3-VL 8B | 6.1 GB | 16 GB | Also sees screenshots |
+| Llama 3.1 8B | 4.9 GB | 16 GB | Good at instructions |
+| Qwen3 14B | 9.3 GB | 24 GB | More accurate on long forms |
+| gpt-oss 20B | 14 GB | 24 GB | Stronger reasoning |
+| Mistral Small 3.2 | 15 GB | 32 GB | Most capable, sees screenshots |
+
+**Add your own model:** type any name from ollama.com/library, or a GGUF model from Hugging Face (`hf.co/user/repo`), and press **Download and use**. It must support tools to do tasks. LM Studio, llama.cpp and Jan also work: choose them under **Your model** and press **Find my models**.
+
+Offline models are slower and make more mistakes on hard pages than Claude; the safety rules are the same. If Ollama refuses the extension, start it with `OLLAMA_ORIGINS=chrome-extension://*`.
 
 ### Listening and transcribing
 Hepi can pay attention to audio and video on a page. Say "Transcribe the recording into the Transcript box", press **Transcribe audio**, or right-click a player and choose **Transcribe with Hepi**. It downloads the recording (or records it while it plays) and turns speech into text:

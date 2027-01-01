@@ -27,6 +27,15 @@ Multiple monitors: Hepi works on the main monitor.
 
 To make an installer: `npm run dist` (on Windows it makes a setup `.exe` and a zip in `release/`). `npm run dist:win-zip` builds a Windows zip from any computer. Builds aren't code-signed yet, so Windows SmartScreen will warn the first time.
 
+## Hepi for your browser
+
+Hepi Desktop includes the browser extension, so there's nothing else to download. When it finds Chrome, Edge or Brave without Hepi, the panel offers to set it up (**Set it up** / **Not now**); you can also do it any time in settings under **Hepi for your browser**.
+
+- **Once Hepi is in the Chrome Web Store / Edge Add-ons:** pressing **Add** registers it with the browser through the browser's official route, so the browser itself asks "Add Hepi?" the next time it opens, and the store page opens right away. Browsers never let programs install extensions silently, so you always confirm in the browser.
+- **Until then, and on Linux:** Hepi copies the extension to a folder, opens the browser's extensions page and shows three steps: turn on **Developer mode**, press **Load unpacked**, choose the folder (Hepi can show it and copies its location).
+
+For maintainers: after publishing, put the store IDs in `STORE_IDS` in `src/main/browsers.ts`. `npm run dist` builds the extension and bundles it into the installer.
+
 ## Use
 
 - **Tell Hepi what to do:** "Open Notepad and write a shopping list: eggs, rice, tomatoes". Hepi works step by step and shows each one.

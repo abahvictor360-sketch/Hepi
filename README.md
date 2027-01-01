@@ -10,9 +10,11 @@ See the full plan in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Status
 
-Phase 1 is working: the browser extension is in [extension/](extension/). See [extension/README.md](extension/README.md) to install and use it. It fills multi-page forms (including ones embedded from other sites), uses the CV and documents you upload, and has a **Guide me** mode that watches the page and suggests what to do next. It can also listen to audio or video on a page and type out what's said, fix mistakes in text that's already there (you approve each change), move between pages, follow **your own rules**, and run on a **free local model** (Ollama or LM Studio) if you don't have a Claude API key.
+Phase 1 is working: the browser extension is in [extension/](extension/). See [extension/README.md](extension/README.md) to install and use it. It fills multi-page forms (including ones embedded from other sites), uses the CV and documents you upload, and has a **Guide me** mode that watches the page and suggests what to do next. It can also listen to audio or video on a page and type out what's said, fix mistakes in text that's already there (you approve each change), move between pages, follow **your own rules**, and run on a **free offline model** (one click to install) or **another AI service** (OpenAI, Gemini, Grok, Groq, OpenRouter, Mistral, DeepSeek: just paste a key) if you don't use Claude. New users get a step-by-step setup.
 
-Phase 2 has started: **Hepi Desktop** is in [desktop/](desktop/). It's an always-on-top button that sees your screen and uses the mouse and keyboard for you (Windows and Linux; macOS can look and guide). See [desktop/README.md](desktop/README.md).
+Phase 2 has started: **Hepi Desktop** is in [desktop/](desktop/). It's an always-on-top button that sees your screen and uses the mouse and keyboard for you (Windows and Linux; macOS can look and guide). It includes the browser extension and helps you add it to Chrome, Edge or Brave. See [desktop/README.md](desktop/README.md).
+
+Next: Android tablets ([docs/ANDROID.md](docs/ANDROID.md)). Using Grok, online or on your own server: [docs/GROK.md](docs/GROK.md).
 
 The logo and icons are in [brand/](brand/).
 

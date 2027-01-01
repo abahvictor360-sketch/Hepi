@@ -477,6 +477,9 @@ hepi/
 | **M15: Browser control** | Keys, go to a page, go back, wait | ✅ Done |
 | **M16: My rules** | Your own rules for every site or one site | ✅ Done |
 | **M17: Liquid glass redesign** | New panel, settings page and desktop look; light/dark/reduce transparency | ✅ Done |
+| **M18: More AIs** | One-click offline model catalogue; OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, xAI Grok and custom services; paste-a-key setup | ✅ Done |
+| **M19: Guided setup** | Step-by-step onboarding; settings one section at a time | ✅ Done |
+| **M20: Android** | Firefox for Android build, then a Hepi Android app (see `docs/ANDROID.md`) | ⬜ Planned |
 
 ### Phase 2: Hepi Desktop
 | Milestone | Deliverable | Status |
@@ -485,6 +488,7 @@ hepi/
 | **D2: See and act** | Screenshots, computer-use toolset, Windows and Linux input, approvals with close-ups | ✅ Done (Linux tested automatically; Windows needs a real-PC test) |
 | **D3: Guide me** | Whole-screen Guide me | ✅ Done |
 | **D4: Bridge** | Share profile/answers with the extension | 🟡 Import from export file; live link next |
+| **D6: Browser extension included** | Installer bundles the extension; desktop app helps add it to Chrome, Edge, Brave (store prompt once published, guided Load unpacked until then) | ✅ Done (store route needs the store listing) |
 | **D5: macOS input, installers** | macOS mouse/keyboard; signed installers | ⬜ Not started (unsigned Windows build works) |
 
 ### Phase 3: Trading assistant
