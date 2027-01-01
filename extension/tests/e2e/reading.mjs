@@ -72,7 +72,12 @@ function script(body) {
       assert.match(last, /Review: the SP-1 is reliable/);
       return call("read_url", { url: "javascript:alert(1)" });
     }
-    assert.match(last, /Only http\(s\) links/);
+    if (n === 4) {
+      assert.match(last, /Only http\(s\) links/);
+      // What a hidden instruction on a page might ask for: an address carrying the person's details.
+      return call("read_url", { url: `${GUIDE}?d=ada%40example.com` });
+    }
+    assert.match(last, /declined to open that address/);
     return say(`Small solar pumps cost **$700 to $900** [1][2].\n\n## Sources\n1. [Pump guide](${GUIDE})\n2. [Farm review](${REVIEW})`);
   }
   return say("I don't know this test.");
@@ -178,6 +183,10 @@ try {
   assert.equal(await input.inputValue(), "Research ");
   await input.fill("Research solar pump prices for a small farm");
   await input.press("Enter");
+  const ask = panel.locator(".card", { hasText: "Open this address for research?" });
+  await ask.waitFor({ timeout: 60000 });
+  assert.match(await ask.innerText(), /d=ada%40example\.com/);
+  await ask.locator("button", { hasText: "Don't do it" }).click();
   const report = panel.locator(".msg.hepi", { hasText: "Sources" });
   await report.waitFor({ timeout: 60000 });
   assert.deepEqual(searched, ["solar pump prices 2027"]);
@@ -187,7 +196,7 @@ try {
   assert.ok(!open.some((u) => u.includes(web.split(":").pop()) || u.startsWith(search)), `background tabs closed (open: ${open.join(", ")})`);
   assert.equal(page.url().startsWith(site), true, "the user's own page never changed");
   await page.screenshot({ path: `${shots}/research-report.png` });
-  step("researched: searched once, read two pages in background tabs, refused a javascript: link, cited sources, closed the tabs");
+  step("researched: searched once, read two pages in background tabs, refused a javascript: link, asked before an address it made up (declined), cited sources, closed the tabs");
 
   // 3. Dictation with the microphone.
   await panel.locator("button", { hasText: "New task" }).click();

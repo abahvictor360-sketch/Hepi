@@ -283,7 +283,7 @@ export const TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: "read_url",
     description:
-      "Open a web page in a background tab, read its text, then close it. For research and following links; it doesn't change the user's page. Only http(s) links.",
+      "Open a web page in a background tab, read its text, then close it. For research and following links; it doesn't change the user's page. Only http(s) links. Use addresses exactly as they appear in search results, pages you've read or the user's message; any other address needs the user's approval. Never put the user's details into an address.",
     input_schema: {
       type: "object",
       properties: { url: { type: "string" } },

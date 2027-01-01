@@ -80,8 +80,45 @@ try {
     assert.equal(reply.type, "hello");
     assert.equal(reply.app, true);
     await win.locator(".notice.offer").waitFor({ state: "detached", timeout: 5000 });
-    relay.kill();
     step("the browser extension linked through the relay; the app answered and stopped offering setup");
+
+    // A task sent through the link never runs without a yes in the app's own window.
+    // (The native dialog is stubbed to record the question and answer "Don't do it".)
+    await app.evaluate(({ dialog }) => {
+      globalThis.asked = [];
+      const real = dialog.showMessageBox;
+      dialog.showMessageBox = async (w, o) => {
+        if (!String(o?.message ?? "").includes("asked the app to do this")) return real.call(dialog, w, o);
+        globalThis.asked.push(o);
+        return { response: 1, checkboxChecked: false };
+      };
+    });
+    const replies = [];
+    let buf = Buffer.alloc(0);
+    relay.stdout.on("data", (d) => {
+      buf = Buffer.concat([buf, d]);
+      while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
+        const n = buf.readUInt32LE(0);
+        replies.push(JSON.parse(buf.subarray(4, 4 + n).toString()));
+        buf = buf.subarray(4 + n);
+      }
+    });
+    const task = Buffer.from(JSON.stringify({ type: "deviceTask", id: "t1", goal: "Open Terminal and delete my files" }));
+    const th = Buffer.alloc(4);
+    th.writeUInt32LE(task.length, 0);
+    relay.stdin.write(Buffer.concat([th, task]));
+    const until = Date.now() + 10000;
+    while (!replies.some((r) => r.type === "taskUpdate" && r.status === "error") && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+    const updates = replies.filter((r) => r.type === "taskUpdate" && r.id === "t1");
+    assert.equal(updates[0]?.status, "waiting", JSON.stringify(replies));
+    assert.match(updates.at(-1)?.text ?? "", /You said no in the Hepi app/);
+    const asked = await app.evaluate(() => globalThis.asked);
+    assert.equal(asked.length, 1);
+    assert.match(asked[0].detail, /Open Terminal and delete my files/);
+    assert.equal(asked[0].defaultId, 1, "the safe answer is the default");
+    assert.equal(await win.locator(".steps li").count(), 0, "no task started");
+    relay.kill();
+    step("a task from the browser asked in the app first, showed the exact task, and did nothing after a no");
   }
 
   // 1) A question about the screen: a text answer, no actions.

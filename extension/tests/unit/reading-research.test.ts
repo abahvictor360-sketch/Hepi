@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contentRoot, extractText, searchResults } from "../../src/content/reader";
 import { plainText, renderMarkdown } from "../../src/content/markdown";
-import { SEARCH_ENGINES, formatPage, formatResults, limitsFor, searchEngineFor } from "../../src/background/research";
+import { SEARCH_ENGINES, formatPage, formatResults, limitsFor, searchEngineFor, isPrivateHost, KnownUrls, urlKey, urlsIn } from "../../src/background/research";
 import { SYSTEM_PROMPT, TOOLS } from "../../src/background/ai";
 
 const never = () => false; // jsdom has no layout, so nothing counts as hidden by style
@@ -131,5 +131,28 @@ describe("formatted replies", () => {
 
   it("copies as plain text", () => {
     expect(plainText("## Title\n**Bold** words")).toBe("Title\nBold words");
+  });
+});
+
+describe("addresses research may open without asking", () => {
+  it("knows addresses from search results, read pages and the person's words", () => {
+    const k = new KnownUrls();
+    k.addPage({ url: "https://search.example/?q=pumps", links: [{ text: "Guide", url: "https://a.example/guide/" }], results: [{ title: "R", url: "https://b.example/r?id=1", snippet: "" }] });
+    k.addText("Compare with https://c.example/page, please.");
+    expect(k.has("https://a.example/guide")).toBe(true);
+    expect(k.has("https://a.example/guide#prices")).toBe(true);
+    expect(k.has("https://B.example/r?id=1")).toBe(true);
+    expect(k.has("https://c.example/page")).toBe(true);
+    // An address the AI built, with the person's details in it, is not known.
+    expect(k.has("https://a.example/guide?d=ada%40example.com")).toBe(false);
+    expect(k.has("https://evil.example/?d=ada")).toBe(false);
+  });
+  it("finds addresses in text without trailing punctuation", () => {
+    expect(urlsIn("See https://x.example/a). And (https://y.example/b?c=1).")).toEqual(["https://x.example/a", "https://y.example/b?c=1"]);
+    expect(urlKey("https://X.example/a/#top")).toBe("https://x.example/a");
+  });
+  it("spots hosts on the person's own computer or network", () => {
+    for (const h of ["localhost", "127.0.0.1", "10.2.3.4", "192.168.1.20", "172.16.0.1", "printer.local", "[::1]", "169.254.1.1"]) expect(isPrivateHost(h)).toBe(true);
+    for (const h of ["example.com", "172.32.0.1", "8.8.8.8", "local.example.com"]) expect(isPrivateHost(h)).toBe(false);
   });
 });

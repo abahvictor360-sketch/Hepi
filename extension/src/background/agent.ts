@@ -1,5 +1,5 @@
 import { appStatus, runOnComputer, wakeApp } from "./app-link";
-import { searchEngineFor, formatPage, formatResults, limitsFor, readInBackground, type ResearchLimits } from "./research";
+import { searchEngineFor, formatPage, formatResults, isPrivateHost, KnownUrls, limitsFor, readInBackground, type ResearchLimits } from "./research";
 // The agent loop: observe the page, let Claude decide, check safety, act, verify, repeat.
 import Anthropic from "@anthropic-ai/sdk";
 import { snapshotToText } from "../shared/format";
@@ -64,6 +64,8 @@ export class Task {
 
   private appOffered = false;
   private research: { limits: ResearchLimits; searches: number; pages: number } = { limits: limitsFor(false), searches: 0, pages: 0 };
+  /** Addresses research may open without asking (see KnownUrls). */
+  private known = new KnownUrls();
 
   // ---------- Controls from the panel ----------
 
@@ -97,6 +99,8 @@ export class Task {
     try {
       const client = makeModelClient(settings);
       this.research = { limits: limitsFor(client.local), searches: 0, pages: 0 };
+      this.known = new KnownUrls();
+      this.known.addText(this.view.goal);
       // Offer the desktop app's help only when it's there.
       const app = await appStatus().catch(() => ({ running: false }));
       this.appOffered = app.running;
@@ -343,6 +347,7 @@ export class Task {
         }
         this.setStep(step, "done", text);
         this.view.chat.push({ from: "user", text });
+        this.known.addText(text);
         if (answer.remember) await saveAnswer(question, text);
         await this.log("user", `Answered: ${question}`);
         return { result: ok(use, text) };
@@ -509,6 +514,7 @@ export class Task {
           this.setStep(step, "failed", (e as Error).message);
           return { result: err(use, `Couldn't read the page: ${(e as Error).message}`) };
         }
+        this.known.addPage(r);
         this.setStep(step, "done", `${r.words.toLocaleString()} words${r.truncated ? " (the first part)" : ""}`);
         await this.log("action", `Read the page: ${r.title}`);
         return { result: ok(use, formatPage(r, r.truncated ? "The page is long; this is the first part.\n" : "")) };
@@ -525,6 +531,7 @@ export class Task {
         this.update({ thinking: `Searching ${engine.name} for "${query}"…` });
         try {
           const r = await readInBackground(engine.url(query), this.tabId, 20_000, this.abort.signal);
+          this.known.addPage(r);
           this.setStep(step, r.results?.length ? "done" : "failed", r.captcha ? "The search engine asked for a CAPTCHA" : `${r.results?.length ?? 0} results`);
           await this.log("action", `Searched: ${query}`);
           return { result: ok(use, formatResults(query, engine.name, r)) };
@@ -547,11 +554,32 @@ export class Task {
         if (rs.pages >= rs.limits.pages) return { result: err(use, `That's the limit of ${rs.limits.pages} pages for one task. Write the report from what you have.`) };
         if ((this.settings?.disabledSites ?? []).includes(url.host)) return { result: err(use, "The user turned Hepi off on that site.") };
         if (/\.pdf($|\?)/i.test(url.pathname)) return { result: err(use, "Hepi can't read PDFs during research yet. Try another source.") };
+        // Only addresses from search results, pages already read or the person's own words open freely:
+        // anything else could be an address a page told the AI to build with the person's details in it.
+        if (!this.known.has(url.href)) {
+          const local = isPrivateHost(url.hostname);
+          const step = this.addStep(`Open ${url.host.replace(/^www\./, "")}?`, "");
+          this.setStep(step, "waiting", "Waiting for your approval");
+          const answer = await this.need({
+            kind: "approval",
+            title: "Open this address for research?",
+            detail: `${url.href}\n\nIt didn't come from a search result, a page Hepi read, or your message.${
+              local ? " It's on your own computer or network." : ""
+            } Open it only if you trust it: an address can carry information to the site that receives it.`,
+          });
+          if (!answer.approved) {
+            this.setStep(step, "skipped", "You declined");
+            return { result: err(use, "The user declined to open that address. Don't try it again; use addresses from search results or pages you've read.") };
+          }
+          this.setStep(step, "done", "You approved");
+          this.known.add(url.href);
+        }
         rs.pages++;
         const step = this.addStep(`Read ${url.host.replace(/^www\./, "")}`, "");
         this.update({ thinking: `Reading ${url.host} (${rs.pages} of up to ${rs.limits.pages})…` });
         try {
           const r = await readInBackground(url.href, this.tabId, rs.limits.perPage, this.abort.signal);
+          this.known.addPage(r);
           this.setStep(step, "done", r.title || url.href);
           await this.log("action", `Read ${url.href}`);
           return { result: ok(use, r.captcha && r.words < 80 ? "That page showed a CAPTCHA instead of its content. Try another source." : formatPage(r)) };
@@ -571,7 +599,7 @@ export class Task {
         const answer = await this.need({
           kind: "approval",
           title: "Let the Hepi app do this on your computer?",
-          detail: `${goal}\n\nThe Hepi app will take over the mouse and keyboard and show you what it does. It asks again before anything important.`,
+          detail: `${goal}\n\nThe Hepi app will ask you to confirm on your computer, then use the mouse and keyboard and show you what it does. It asks again before anything important.`,
         });
         if (!answer.approved) {
           this.setStep(step, "skipped", "You declined");

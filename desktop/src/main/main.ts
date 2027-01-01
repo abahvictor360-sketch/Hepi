@@ -114,20 +114,52 @@ function onLinkMessage(msg: ToApp, reply: (m: FromApp) => void) {
     push();
   }
   switch (msg.type) {
-    case "deviceTask": {
-      if (task?.running) return reply({ type: "taskUpdate", id: msg.id, status: "error", text: "The Hepi app is busy with another task." });
-      linkTaskId = msg.id;
-      startTask(String(msg.goal).slice(0, 2000));
-      setOpen(true);
+    case "deviceTask":
+      void askThenRun(msg.id, String(msg.goal).slice(0, 2000), reply);
       return;
-    }
     case "stopTask":
+      if (msg.id === askingId) askingId = "";
       if (msg.id === linkTaskId) task?.stop();
       return;
     case "getSetup":
       void shareSetup(reply);
       return;
   }
+}
+
+/** The browser task waiting for the person's answer on this computer, if any. */
+let askingId = "";
+
+/**
+ * A task from the browser runs only after the person says yes here, in the app's own window.
+ * The extension asks too, but anything that can reach the app through the browser link (for
+ * example a copycat extension with Hepi's unpacked ID) must not be able to take over the mouse
+ * and keyboard without the person seeing and approving the exact task on this computer.
+ */
+async function askThenRun(id: string, goal: string, reply: (m: FromApp) => void) {
+  if (task?.running || askingId) return reply({ type: "taskUpdate", id, status: "error", text: "The Hepi app is busy with another task." });
+  if (!goal.trim()) return reply({ type: "taskUpdate", id, status: "error", text: "No task was given." });
+  askingId = id;
+  reply({ type: "taskUpdate", id, status: "waiting", text: "Waiting for your OK in the Hepi app on your computer" });
+  setOpen(true);
+  win?.show();
+  win?.focus();
+  const r = await dialog.showMessageBox(win!, {
+    type: "question",
+    buttons: ["Let Hepi do it", "Don't do it"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    message: "Hepi in your browser asked the app to do this on your computer:",
+    detail: `${goal}\n\nHepi will use your mouse and keyboard and show each step. Only say yes if you asked Hepi for this.`,
+  });
+  const stillWanted = askingId === id;
+  askingId = "";
+  if (!stillWanted) return; // stopped from the browser while the question was open
+  if (r.response !== 0) return reply({ type: "taskUpdate", id, status: "error", text: "You said no in the Hepi app, so nothing was done on the computer." });
+  if (task?.running) return reply({ type: "taskUpdate", id, status: "error", text: "The Hepi app is busy with another task." });
+  linkTaskId = id;
+  startTask(goal);
 }
 
 async function shareSetup(reply: (m: FromApp) => void) {
