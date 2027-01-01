@@ -38,6 +38,13 @@ export function configureStoreIds(file: string): void {
   }
 }
 
+const LINUX_PROCESS_NAMES: Partial<Record<BrowserId, string[]>> = {
+  chrome: ["chrome"],
+  edge: ["msedge"],
+  brave: ["brave"],
+  chromium: ["chromium", "chromium-browser"],
+};
+
 /** Which of these browsers are running now (from the process list). */
 export async function runningBrowsers(list: BrowserInfo[], platform: NodeJS.Platform = process.platform): Promise<Set<string>> {
   const out = new Set<string>();
@@ -52,7 +59,10 @@ export async function runningBrowsers(list: BrowserInfo[], platform: NodeJS.Plat
   }
   for (const b of list) {
     const exe = path.basename(b.exe).toLowerCase();
-    if (names.some((n) => n === exe || n.endsWith(`/${exe}`) || path.basename(n) === exe)) out.add(b.id);
+    // On Linux the detected exe is a launcher script (google-chrome, microsoft-edge…) and the running
+    // process has another name; the process list also cuts names to 15 characters.
+    const wanted = platform === "linux" ? [exe, ...(LINUX_PROCESS_NAMES[b.id] ?? [])].map((w) => w.slice(0, 15)) : [exe];
+    if (names.some((n) => wanted.some((w) => n === w || n.endsWith(`/${w}`) || path.basename(n) === w))) out.add(b.id);
   }
   return out;
 }

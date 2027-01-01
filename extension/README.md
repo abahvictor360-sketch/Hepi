@@ -165,3 +165,7 @@ src/
 - Research reads web pages, not PDFs, and search engines may show a CAPTCHA to frequent searches (Hepi then says so).
 - The microphone is tested with Chromium's fake audio device and a fake speech server, not a real voice.
 - Not tested yet against a live Claude API key in this repository's test suite (the e2e test uses a scripted fake).
+
+## About
+
+Hepi is made by **letvicdoit**: [letvicdoit.com](https://letvicdoit.com).

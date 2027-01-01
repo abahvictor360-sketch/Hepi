@@ -859,3 +859,9 @@ $("appSetup").onclick = async () => {
   setTimeout(() => location.reload(), 1200);
 };
 void checkApp();
+
+// About: show the installed version.
+{
+  const v = document.getElementById("aboutVersion");
+  if (v) v.textContent = chrome.runtime.getManifest().version;
+}

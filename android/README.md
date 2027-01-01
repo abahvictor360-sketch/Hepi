@@ -56,3 +56,7 @@ Apps that use the accessibility service are reviewed closely. The listing, the i
 - Reading replies aloud; on-device speech-to-text.
 - Working with Hepi Desktop and the browser extension (hand tasks between devices).
 - A tablet layout for the panel.
+
+## About
+
+Hepi is made by **letvicdoit**: [letvicdoit.com](https://letvicdoit.com).

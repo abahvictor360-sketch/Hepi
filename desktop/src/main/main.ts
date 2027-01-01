@@ -93,10 +93,13 @@ let linkTaskId = "";
 
 async function startLink() {
   try {
+    // An AppImage runs from a temporary mount that changes every start and vanishes when the app
+    // quits, so the browser must start the AppImage file itself.
+    const exe = process.env.APPIMAGE || process.execPath;
     const { secret, paths } = await installHost({
       userData: app.getPath("userData"),
-      exe: process.execPath,
-      appExe: app.isPackaged ? process.execPath : "",
+      exe,
+      appExe: app.isPackaged ? exe : "",
       storeIds: [STORE_IDS.chrome, STORE_IDS.edge],
     });
     link = startLinkServer(paths.socket, secret, app.getVersion(), onLinkMessage);

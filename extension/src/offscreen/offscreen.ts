@@ -180,10 +180,14 @@ async function micStop(cancel: boolean, req: TranscribeRequest): Promise<Transcr
   rec = null;
   if (!r) return { ok: false, error: "Hepi wasn't listening." };
   clearTimeout(r.timer);
-  await new Promise<void>((resolve) => {
-    r.recorder.onstop = () => resolve();
-    r.recorder.stop();
-  });
+  // The recorder stops by itself if the microphone goes away (unplugged, permission taken back);
+  // stop() on a stopped recorder never fires onstop, so don't wait for it then.
+  if (r.recorder.state !== "inactive") {
+    await new Promise<void>((resolve) => {
+      r.recorder.onstop = () => resolve();
+      r.recorder.stop();
+    });
+  }
   r.stream.getTracks().forEach((t) => t.stop());
   if (cancel) return { ok: true, text: "", seconds: 0 };
   const blob = new Blob(r.chunks, { type: r.recorder.mimeType || "audio/webm" });

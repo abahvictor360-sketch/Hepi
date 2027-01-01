@@ -42,7 +42,6 @@ class MainActivity : Activity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         url.setText(prefs.url)
-        model.setText(prefs.model)
         showService()
         // A pasted key picks its service.
         key.addTextChangedListener(object : TextWatcher {
@@ -70,6 +69,8 @@ class MainActivity : Activity() {
         findViewById<EditText>(R.id.rules).setText(prefs.rules)
         findViewById<RadioGroup>(R.id.mode).check(when (prefs.mode) { ControlMode.WATCH -> R.id.modeWatch; ControlMode.AUTO -> R.id.modeAuto; else -> R.id.modeConfirm })
         findViewById<Button>(R.id.saveYou).setOnClickListener { saveYou() }
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+        findViewById<TextView>(R.id.aboutVersion).text = getString(R.string.about_version, version)
     }
 
     override fun onResume() {
@@ -89,6 +90,7 @@ class MainActivity : Activity() {
         key.hint = if (custom) "Only if your server needs one" else "Paste your ${s.name.substringBefore(" (")} key"
         if (key.text.isBlank()) key.setText("")
         model.hint = s.model
+        model.setText(prefs.model(s.id))
     }
 
     private fun saveAi() {
@@ -96,7 +98,7 @@ class MainActivity : Activity() {
         prefs.service = s.id
         if (key.text.isNotBlank()) prefs.setKey(s.id, key.text.toString())
         prefs.url = url.text.toString().trim()
-        prefs.model = model.text.toString().trim()
+        prefs.setModel(s.id, model.text.toString().trim())
         key.setText("")
         Toast.makeText(this, if (prefs.key(s.id).isNotBlank() || s.id == "custom") getString(R.string.saved) else "Add a key to use ${s.name}", Toast.LENGTH_SHORT).show()
     }

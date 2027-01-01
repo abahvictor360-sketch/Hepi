@@ -22,9 +22,10 @@ class Prefs(context: Context) {
     var service: String
         get() = p.getString("service", "claude")!!
         set(v) = p.edit().putString("service", v).apply()
-    var model: String
-        get() = p.getString("model", "")!!
-        set(v) = p.edit().putString("model", v).apply()
+    /** Each service keeps its own model name: a Claude model means nothing to OpenAI. */
+    fun model(service: String = this.service): String =
+        p.getString("model_$service", null) ?: (if (service == this.service) p.getString("model", "")!! else "")
+    fun setModel(service: String, v: String) = p.edit().putString("model_$service", v).apply()
     var url: String
         get() = p.getString("url", "")!!
         set(v) = p.edit().putString("url", v).apply()
@@ -53,7 +54,7 @@ class Prefs(context: Context) {
     fun key(service: String = this.service): String = p.getString("key_$service", null)?.let(::decrypt).orEmpty()
     fun setKey(service: String, key: String) = p.edit().putString("key_$service", if (key.isBlank()) null else encrypt(key.trim())).apply()
 
-    fun ai() = AiSettings(service, key(), model, url)
+    fun ai() = AiSettings(service, key(), model(), url)
 
     // ---------- Keystore ----------
 

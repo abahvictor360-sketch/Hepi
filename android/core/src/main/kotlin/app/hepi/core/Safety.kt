@@ -26,7 +26,7 @@ sealed class Verdict {
 object Safety {
     private val IMPORTANT = Regex(
         "\\b(submit|send|pay|buy|purchase|order|checkout|check out|place order|confirm|delete|remove|erase|reset|transfer|withdraw|" +
-            "agree|accept|sign|publish|post|share|install|uninstall|subscribe|book|apply|grant|allow|allow all|factory)\\b",
+            "agree|accept|sign|sign up|register|publish|post|share|install|uninstall|subscribe|book|reserve|donate|apply|grant|allow|allow all|factory|call|dial|video call)\\b",
         RegexOption.IGNORE_CASE,
     )
     private val PAYMENT = Regex("card number|cvv|cvc|security code|expir|iban|account number|routing|sort code|\\bpin\\b", RegexOption.IGNORE_CASE)

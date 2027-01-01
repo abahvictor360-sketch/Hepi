@@ -25,10 +25,11 @@
     "vitest": "^5.1.2",
     "@anthropic-ai/sdk": "^1.22.0"
   },
-  "author": "Hepi",
+  "author": "letvicdoit",
   "build": {
     "appId": "app.hepi.desktop",
     "productName": "Hepi",
+    "copyright": "Copyright © 2027 letvicdoit",
     "directories": {
       "output": "release"
     },
@@ -79,5 +80,6 @@
         "to": "store-ids.json"
       }
     ]
-  }
+  },
+  "homepage": "https://letvicdoit.com"
 }

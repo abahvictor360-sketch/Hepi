@@ -27,9 +27,13 @@ function connect(): Promise<AppStatus> {
     }
     port = p;
     const timer = setTimeout(() => done({ installed: true, running: false }), 4000);
-    function done(s: AppStatus) {
+    let settled = false;
+    // An older port (e.g. a relay exiting after the app closed) must not clobber a newer connection.
+    function done(s: AppStatus, own = port === p) {
+      if (own) status = s;
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      status = s;
       hello = null;
       resolve(s);
     }
@@ -40,9 +44,10 @@ function connect(): Promise<AppStatus> {
     });
     p.onDisconnect.addListener(() => {
       const err = chrome.runtime.lastError?.message ?? "";
-      port = null;
+      const own = port === p;
+      if (own) port = null;
       // "Specified native messaging host not found" = the app isn't installed (or is too old).
-      done({ installed: !/not found|forbidden/i.test(err) && status.installed, running: false });
+      done({ installed: !/not found|forbidden/i.test(err) && status.installed, running: false }, own);
     });
     p.postMessage({ type: "hello", version: chrome.runtime.getManifest().version } satisfies ToApp);
   });

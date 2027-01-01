@@ -78,5 +78,13 @@
             </RadioGroup>
             <Button android:id="@+id/saveYou" style="@style/Primary" android:text="@string/save" />
         </LinearLayout>
+
+        <!-- About -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/H2" android:text="@string/about_title" />
+            <TextView style="@style/Hint" android:text="@string/about_body" />
+            <TextView android:id="@+id/aboutDev" style="@style/Hint" android:autoLink="web" android:text="@string/about_developer" />
+            <TextView android:id="@+id/aboutVersion" style="@style/Hint" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

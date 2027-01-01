@@ -501,7 +501,14 @@ export class Task {
       case "read_page": {
         const step = this.addStep("Read the whole page", "Scrolling through it");
         this.update({ thinking: "Reading the whole page…" });
-        const r = await page.readPage(this.tabId, true, this.research.limits.perPage * 5);
+        let r;
+        try {
+          r = await page.readPage(this.tabId, true, this.research.limits.perPage * 5);
+        } catch (e) {
+          if (e instanceof PageGone || this.abort.signal.aborted) throw e;
+          this.setStep(step, "failed", (e as Error).message);
+          return { result: err(use, `Couldn't read the page: ${(e as Error).message}`) };
+        }
         this.setStep(step, "done", `${r.words.toLocaleString()} words${r.truncated ? " (the first part)" : ""}`);
         await this.log("action", `Read the page: ${r.title}`);
         return { result: ok(use, formatPage(r, r.truncated ? "The page is long; this is the first part.\n" : "")) };

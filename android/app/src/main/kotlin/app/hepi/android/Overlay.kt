@@ -230,7 +230,12 @@ class Overlay(
                 box.addView(row(smallButton("Approve", primary = true) { answer.complete(true) }, smallButton("Don't do it") { answer.complete(false) }))
             }
         }
-        return answer.await().also { post { cardArea.removeAllViews() } }
+        // finally: a stopped task (cancelled while waiting) mustn't leave the card on screen.
+        try {
+            return answer.await()
+        } finally {
+            post { cardArea.removeAllViews() }
+        }
     }
 
     override suspend fun ask(question: String): String? {
@@ -244,7 +249,11 @@ class Overlay(
                 field.requestFocus()
             }
         }
-        return answer.await().also { post { cardArea.removeAllViews(); setFocusable(!running) } }
+        try {
+            return answer.await()
+        } finally {
+            post { cardArea.removeAllViews(); setFocusable(!running) }
+        }
     }
 
     override suspend fun handOver(reason: String) {
@@ -257,8 +266,11 @@ class Overlay(
             bubble.background = round(attention, dp(28).toFloat())
             bubble.contentDescription = "Hepi is waiting for you. Tap to continue."
         }
-        done.await()
-        post { cardArea.removeAllViews(); bubble.background = round(surface, dp(28).toFloat()); bubble.contentDescription = "Open Hepi assistant" }
+        try {
+            done.await()
+        } finally {
+            post { cardArea.removeAllViews(); bubble.background = round(surface, dp(28).toFloat()); bubble.contentDescription = "Open Hepi assistant" }
+        }
     }
 
     /** Hides the panel for a moment so a finger-like tap lands on the app, not on Hepi. */

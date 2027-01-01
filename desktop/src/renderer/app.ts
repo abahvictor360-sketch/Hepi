@@ -249,7 +249,11 @@ async function renderSettings() {
 
     <h2>Activity</h2>
     <ol class="log" tabindex="0" aria-label="Recent activity">${data.log.map((e: { at: number; kind: string; text: string }) => `<li>${new Date(e.at).toLocaleTimeString()} · ${esc(e.kind)} · ${esc(e.text)}</li>`).join("")}</ol>
-    <div class="row"><button class="btn" data-set="deleteAll">Delete all Hepi data</button></div>`;
+    <div class="row"><button class="btn" data-set="deleteAll">Delete all Hepi data</button></div>
+
+    <h2>About Hepi</h2>
+    <p>Hepi is a personal AI assistant that sits on top of your screen, explains what it sees and does tasks for you, while you stay in control.</p>
+    <p>Made by <strong>letvicdoit</strong>: <a href="https://letvicdoit.com" target="_blank" rel="noopener noreferrer">letvicdoit.com</a></p>`;
   void renderBrowsers();
 }
 

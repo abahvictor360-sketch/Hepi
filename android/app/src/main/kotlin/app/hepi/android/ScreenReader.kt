@@ -42,7 +42,9 @@ class ScreenReader(private val service: AccessibilityService) {
                 val id = "n${out.size + 1}"
                 val label = when {
                     editable -> labelledBy.ifEmpty { hint }.ifEmpty { desc }.ifEmpty { resourceName(n) }
-                    else -> text.ifEmpty { desc }.ifEmpty { labelledBy }.ifEmpty { resourceName(n) }
+                    // Many buttons (Compose, React Native) keep their words in a child: use them, so the
+                    // AI knows what the button does and the safety check sees "Pay" or "Send".
+                    else -> text.ifEmpty { desc }.ifEmpty { labelledBy }.ifEmpty { if (n.isClickable) innerText(n) else "" }.ifEmpty { resourceName(n) }
                 }
                 out += ScreenNode(
                     id = id,
@@ -73,12 +75,33 @@ class ScreenReader(private val service: AccessibilityService) {
     private fun appWindowRoot(): AccessibilityNodeInfo? {
         val own = service.packageName
         val windows = runCatching { service.windows }.getOrDefault(emptyList())
-        val app = windows
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
+        fun AccessibilityWindowInfo.appRoot() = root?.takeIf { it.packageName?.toString() != own }
+        // The status and navigation bars are TYPE_SYSTEM windows layered above every app, so a system
+        // window only counts when it's the one in use (e.g. the notification shade pulled down).
+        val active = windows
+            .filter { it.isActive && (it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM) }
+            .firstNotNullOfOrNull { it.appRoot() }
+        val app = active ?: windows
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .sortedByDescending { it.layer }
-            .mapNotNull { it.root }
-            .firstOrNull { it.packageName?.toString() != own }
+            .firstNotNullOfOrNull { it.appRoot() }
         return app ?: service.rootInActiveWindow?.takeIf { it.packageName?.toString() != own }
+    }
+
+    /** The words inside a node (its children's text and descriptions), for buttons with no text of their own. */
+    private fun innerText(n: AccessibilityNodeInfo): String {
+        val parts = mutableListOf<String>()
+        fun collect(c: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 4 || parts.size >= 6) return
+            for (i in 0 until c.childCount) {
+                val k = c.getChild(i) ?: continue
+                if (!k.isVisibleToUser) continue
+                (k.text ?: k.contentDescription)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { parts += it }
+                collect(k, depth + 1)
+            }
+        }
+        collect(n, 0)
+        return parts.joinToString(" ").take(120)
     }
 
     private fun resourceName(n: AccessibilityNodeInfo) = n.viewIdResourceName?.substringAfterLast('/')?.replace('_', ' ').orEmpty()

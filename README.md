@@ -22,3 +22,7 @@ Using Grok, online or on your own server: [docs/GROK.md](docs/GROK.md).
 The logo and icons are in [brand/](brand/).
 
 <img src="docs/screens/light-busy.png" alt="The Hepi panel floating over a colourful web page" width="440"> <img src="docs/screens/dark-white.png" alt="The Hepi panel in dark mode" width="440">
+
+## About
+
+Hepi is made by **letvicdoit**: [letvicdoit.com](https://letvicdoit.com).

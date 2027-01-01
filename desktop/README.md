@@ -94,3 +94,7 @@ src/
 ```
 
 The AI uses Claude's computer-use toolset (`computer_toolset_20260801`) with Claude Opus 5.5 by default, adaptive thinking with progress updates, and server-side refusal fallbacks.
+
+## About
+
+Hepi is made by **letvicdoit**: [letvicdoit.com](https://letvicdoit.com).

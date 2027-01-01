@@ -36,6 +36,8 @@ Buttons: **Agree and open settings** / **No thanks**.
 >
 > How Hepi uses Accessibility: Hepi uses Android's Accessibility Service to read the app in front of you and act in it, only while a task you started is running. What it reads goes only to the AI service you chose, to decide the next step. Hepi doesn't collect, sell or share it.
 
+**Developer:** letvicdoit. **Website:** https://letvicdoit.com.
+
 **Category:** Productivity. **Content rating:** Everyone. **Contains ads:** No.
 
 ## 3. Play Console: Accessibility API declaration
