@@ -12,6 +12,8 @@ sealed class Block {
     data class Text(val text: String) : Block()
     data class ToolUse(val id: String, val name: String, val input: JSONObject) : Block()
     data class ToolResult(val toolUseId: String, val content: String, val isError: Boolean = false) : Block()
+    /** A picture (a screenshot), base64-encoded. */
+    data class Image(val mediaType: String, val base64: String) : Block()
 }
 
 data class Msg(val role: String, val blocks: List<Block>)
@@ -129,6 +131,7 @@ class ClaudeClient(private val key: String, private val model: String, private v
         is Block.Text -> JSONObject().put("type", "text").put("text", b.text)
         is Block.ToolUse -> JSONObject().put("type", "tool_use").put("id", b.id).put("name", b.name).put("input", b.input)
         is Block.ToolResult -> JSONObject().put("type", "tool_result").put("tool_use_id", b.toolUseId).put("content", b.content).put("is_error", b.isError)
+        is Block.Image -> JSONObject().put("type", "image").put("source", JSONObject().put("type", "base64").put("media_type", b.mediaType).put("data", b.base64))
     }
 }
 
@@ -148,8 +151,16 @@ class OpenAiClient(private val service: Service, private val key: String, privat
                 val o = JSONObject().put("role", "assistant").put("content", texts)
                 if (uses.isNotEmpty()) o.put("tool_calls", JSONArray(uses.map { JSONObject().put("id", it.id).put("type", "function").put("function", JSONObject().put("name", it.name).put("arguments", it.input.toString())) }))
                 msgs.put(o)
-            } else if (texts.isNotBlank()) {
-                msgs.put(JSONObject().put("role", "user").put("content", texts))
+            } else {
+                val images = m.blocks.filterIsInstance<Block.Image>()
+                if (images.isNotEmpty()) {
+                    val parts = JSONArray()
+                    if (texts.isNotBlank()) parts.put(JSONObject().put("type", "text").put("text", texts))
+                    for (im in images) parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:${im.mediaType};base64,${im.base64}")))
+                    msgs.put(JSONObject().put("role", "user").put("content", parts))
+                } else if (texts.isNotBlank()) {
+                    msgs.put(JSONObject().put("role", "user").put("content", texts))
+                }
             }
         }
         val body = JSONObject()

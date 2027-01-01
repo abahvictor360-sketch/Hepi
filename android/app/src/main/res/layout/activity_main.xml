@@ -54,6 +54,7 @@
             <TextView style="@style/H2" android:text="@string/step_voice" />
             <TextView style="@style/Hint" android:text="@string/step_voice_hint" />
             <Button android:id="@+id/allowMic" style="@style/Secondary" android:text="@string/allow_mic" />
+            <CheckBox android:id="@+id/readAloud" style="@style/Choice" android:text="@string/read_aloud" />
         </LinearLayout>
 
         <!-- 4. About you, rules and control -->
@@ -76,6 +77,8 @@
                 <RadioButton android:id="@+id/modeConfirm" style="@style/Choice" android:text="@string/mode_confirm" />
                 <RadioButton android:id="@+id/modeAuto" style="@style/Choice" android:text="@string/mode_auto" />
             </RadioGroup>
+            <TextView style="@style/Label" android:labelFor="@+id/guideEvery" android:text="@string/guide_every" />
+            <Spinner android:id="@+id/guideEvery" android:layout_width="match_parent" android:layout_height="48dp" />
             <Button android:id="@+id/saveYou" style="@style/Primary" android:text="@string/save" />
         </LinearLayout>
 

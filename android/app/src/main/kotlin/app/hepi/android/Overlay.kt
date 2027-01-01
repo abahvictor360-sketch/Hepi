@@ -12,6 +12,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -28,6 +29,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import app.hepi.core.AgentUi
+import app.hepi.core.GuideReply
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,6 +44,8 @@ class Overlay(
     private val ctx: Context,
     private val onGoal: (String) -> Unit,
     private val onStop: () -> Unit,
+    private val onGuide: (Boolean) -> Unit,
+    private val readAloud: () -> Boolean,
 ) : AgentUi {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val night = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -68,6 +72,11 @@ class Overlay(
     var running = false
         private set
     private var recognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private lateinit var guideButton: Button
+    private var guideOn = false
+    private var guideBox: View? = null
 
     fun show() {
         buildBubble()
@@ -82,6 +91,7 @@ class Overlay(
         if (panelShown) runCatching { wm.removeView(panel) }
         panelShown = false
         recognizer?.destroy()
+        tts?.shutdown()
     }
 
     // ---------- Bubble ----------
@@ -118,6 +128,9 @@ class Overlay(
         val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(ImageView(ctx).apply { setImageResource(R.drawable.ic_hepi) }, LinearLayout.LayoutParams(dp(22), dp(22)))
         header.addView(text("Hepi", 16f, label, bold = true).apply { setPadding(dp(8), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+        guideButton = smallButton("Guide me") { onGuide(!guideOn) }
+        guideButton.contentDescription = "Guide me: watch my screen and suggest what to do. Off."
+        header.addView(guideButton, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
         header.addView(smallButton("Minimise") { togglePanel(false) })
         panel.addView(header)
 
@@ -143,7 +156,7 @@ class Overlay(
         styleRound(mic, fill, label); mic.setOnClickListener { toggleMic() }
         composer.addView(mic, LinearLayout.LayoutParams(dp(44), dp(44)))
         send.text = "→"; send.contentDescription = "Send"
-        styleRound(send, accent, onAccent); send.setOnClickListener { if (running) onStop() else submit() }
+        styleRound(send, accent, onAccent); send.setOnClickListener { tts?.stop(); if (running) onStop() else submit() }
         composer.addView(send, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(4) })
         panel.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
@@ -164,14 +177,17 @@ class Overlay(
     private fun togglePanel(open: Boolean) {
         if (open && !panelShown) {
             val dm = ctx.resources.displayMetrics
-            panelParams.width = minOf(dp(380), dm.widthPixels - dp(24))
-            panelParams.height = minOf(dp(520), (dm.heightPixels * 0.6).toInt())
+            // Tablets get a roomier panel; phones keep it compact so the app stays visible.
+            val tablet = ctx.resources.configuration.smallestScreenWidthDp >= 600
+            panelParams.width = minOf(dp(if (tablet) 460 else 380), dm.widthPixels - dp(24))
+            panelParams.height = minOf(dp(if (tablet) 720 else 520), (dm.heightPixels * if (tablet) 0.7 else 0.6).toInt())
             panelParams.gravity = Gravity.END or Gravity.BOTTOM
             panelParams.x = dp(12); panelParams.y = dp(24)
             setFocusable(!running)
             wm.addView(panel, panelParams)
             panelShown = true
             bubble.visibility = View.GONE
+            bubble.contentDescription = "Open Hepi assistant"
         } else if (!open && panelShown) {
             wm.removeView(panel)
             panelShown = false
@@ -193,7 +209,9 @@ class Overlay(
 
     private fun start(goal: String) {
         if (running) return
+        tts?.stop()
         log.removeAllViews()
+        guideBox = null
         addLine(goal, user = true)
         onGoal(goal)
     }
@@ -214,7 +232,59 @@ class Overlay(
 
     override fun status(text: String) = post { statusLine.text = text }
 
-    override fun say(text: String) = post { addLine(text, user = false) }
+    override fun say(text: String) = post {
+        addLine(text, user = false)
+        speak(text)
+    }
+
+    // ---------- Guide me ----------
+
+    /** Called by the service when Guide me turns on or off, or has news. */
+    fun guideState(on: Boolean, note: String) = post {
+        guideOn = on
+        guideButton.text = if (on) "Guide me: on" else "Guide me"
+        guideButton.background = round(if (on) accent else fill, dp(22).toFloat())
+        guideButton.setTextColor(if (on) onAccent else label)
+        guideButton.contentDescription = "Guide me: watch my screen and suggest what to do. ${if (on) "On" else "Off"}."
+        if (!running && note.isNotBlank()) statusLine.text = note
+        else if (!running && on) statusLine.text = ""
+    }
+
+    /** Shows what Guide me thinks of the screen, with a Do it button for each suggestion. */
+    fun guide(r: GuideReply, onUse: () -> Unit) = post {
+        if (running) return@post
+        guideBox?.let { log.removeView(it) }
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; background = round(fill, dp(16).toFloat()); setPadding(dp(12), dp(10), dp(12), dp(10)) }
+        box.addView(text("Guide me", 12f, label2, bold = true))
+        box.addView(text(r.summary, 15f, label).apply { setTextIsSelectable(true) })
+        for (sugg in r.suggestions) {
+            val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0) }
+            line.addView(text(sugg, 14f, label), LinearLayout.LayoutParams(0, -2, 1f))
+            line.addView(smallButton("Do it", primary = true) { onUse(); start(sugg) }.apply { contentDescription = "Do it: $sugg" })
+            box.addView(line)
+        }
+        log.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        guideBox = box
+        scrollDown()
+        if (!panelShown) bubble.contentDescription = "Hepi has suggestions for this screen. Tap to see them."
+        box.announceForAccessibility("Guide me: ${r.summary}")
+    }
+
+    // ---------- Read aloud ----------
+
+    private fun speak(text: String) {
+        if (!readAloud()) return
+        val clean = text.replace(Regex("[*_#`>]"), "").take(3000)
+        val engine = tts
+        if (engine == null) {
+            tts = TextToSpeech(ctx) { status ->
+                ttsReady = status == TextToSpeech.SUCCESS
+                if (ttsReady) tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "hepi")
+            }
+        } else if (ttsReady) {
+            engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "hepi")
+        }
+    }
 
     override fun step(title: String, detail: String, state: String) = post {
         val mark = when (state) { "done" -> "✓"; "failed" -> "!"; "skipped" -> "–"; else -> "○" }
@@ -271,6 +341,13 @@ class Overlay(
         } finally {
             post { cardArea.removeAllViews(); bubble.background = round(surface, dp(28).toFloat()); bubble.contentDescription = "Open Hepi assistant" }
         }
+    }
+
+    /** Hides the bubble and panel while a picture of the screen is taken. */
+    suspend fun hideAll(hide: Boolean) = withContext(Dispatchers.Main) {
+        val v = if (hide) View.INVISIBLE else View.VISIBLE
+        panel.visibility = v
+        if (!panelShown) bubble.visibility = v
     }
 
     /** Hides the panel for a moment so a finger-like tap lands on the app, not on Hepi. */

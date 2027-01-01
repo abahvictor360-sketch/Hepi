@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.Spinner
@@ -68,6 +69,14 @@ class MainActivity : Activity() {
         findViewById<EditText>(R.id.notes).setText(prefs.notes)
         findViewById<EditText>(R.id.rules).setText(prefs.rules)
         findViewById<RadioGroup>(R.id.mode).check(when (prefs.mode) { ControlMode.WATCH -> R.id.modeWatch; ControlMode.AUTO -> R.id.modeAuto; else -> R.id.modeConfirm })
+        findViewById<CheckBox>(R.id.readAloud).apply {
+            isChecked = prefs.readAloud
+            setOnCheckedChangeListener { _, on -> prefs.readAloud = on }
+        }
+        findViewById<Spinner>(R.id.guideEvery).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, GUIDE_SECONDS.map { if (it < 60) "$it seconds" else "${it / 60} minute${if (it > 60) "s" else ""}" })
+            setSelection(GUIDE_SECONDS.indexOf(prefs.guideSeconds).coerceAtLeast(1))
+        }
         findViewById<Button>(R.id.saveYou).setOnClickListener { saveYou() }
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         findViewById<TextView>(R.id.aboutVersion).text = getString(R.string.about_version, version)
@@ -107,6 +116,7 @@ class MainActivity : Activity() {
         prefs.saveProfile(text(R.id.name), text(R.id.email), text(R.id.phone))
         prefs.notes = text(R.id.notes)
         prefs.rules = text(R.id.rules)
+        prefs.guideSeconds = GUIDE_SECONDS[findViewById<Spinner>(R.id.guideEvery).selectedItemPosition.coerceAtLeast(0)]
         prefs.mode = when (findViewById<RadioGroup>(R.id.mode).checkedRadioButtonId) { R.id.modeWatch -> ControlMode.WATCH; R.id.modeAuto -> ControlMode.AUTO; else -> ControlMode.CONFIRM }
         Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
     }
@@ -128,4 +138,8 @@ class MainActivity : Activity() {
     }
 
     private fun text(id: Int) = findViewById<EditText>(id).text.toString().trim()
+
+    private companion object {
+        val GUIDE_SECONDS = listOf(15, 30, 60, 120)
+    }
 }

@@ -8,12 +8,15 @@ Hepi floats over every app as a small **H** bubble. Tap it, say or type what you
 
 - **Answer questions about the screen** ("What's on my screen?").
 - **Do tasks across apps:** open an app, fill in a form, write a message, move through screens. Each tap and word shows in the panel.
-- **Type by voice:** the mic in the panel uses Android's own speech recognition.
+- **Read charts and pictures:** when the text on screen isn't enough (a price chart, a photo, a map, a game), Hepi takes a picture of the screen and looks at it (Android 11 and later). Never on screens with passwords, payment details or CAPTCHAs. On charts it describes what it sees and says it's not financial advice; on betting and crash games it says plainly that results are random.
+- **Guide me:** tap **Guide me** in the panel and Hepi watches as you use your phone. When the screen changes (at most every 30 seconds by default, set in the app), it explains what's there, what's likely to happen next, and suggests up to three things to do, each with a **Do it** button. It only suggests. It pauses itself after 20 updates you didn't use, and it sends only your rules, not your profile.
+- **Type by voice and listen:** the mic in the panel uses Android's own speech recognition, and Hepi can read its replies aloud (turn it on in the app).
+- **Tablets:** the panel is roomier on tablets.
 - **Use your AI:** Claude, OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI (Grok), or your own server (for example Ollama on your computer at `http://192.168.1.20:11434/v1`). Paste a key and Hepi recognises the service.
 - **Follow your rules** and use your profile (name, email, phone, notes) for forms.
 - **Control modes:** Watch (only reads), Confirm (asks before each tap), Auto (asks only before important steps).
 
-**Always, in code:** Hepi asks before sending, paying, buying, deleting, installing, agreeing or submitting. It never types passwords, sign-in codes or card details. It hands CAPTCHAs to you. It won't act in permission screens, app installers or its own settings. It reads the screen only while a task runs.
+**Always, in code:** Hepi asks before sending, paying, buying, deleting, installing, agreeing or submitting. It never types passwords, sign-in codes or card details. It hands CAPTCHAs to you. It won't act in permission screens, app installers or its own settings. It reads the screen only while a task runs or Guide me is on.
 
 ## Build
 
@@ -52,10 +55,9 @@ Apps that use the accessibility service are reviewed closely. The listing, the i
 
 ## Next
 
-- Screenshots (for charts and images) with Android's screen capture, shown with Android's own notice.
-- Reading replies aloud; on-device speech-to-text.
+- On-device speech-to-text.
 - Working with Hepi Desktop and the browser extension (hand tasks between devices).
-- A tablet layout for the panel.
+- Trying it on real phones and tablets.
 
 ## About
 

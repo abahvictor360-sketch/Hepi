@@ -32,6 +32,13 @@ class Prefs(context: Context) {
     var mode: ControlMode
         get() = runCatching { ControlMode.valueOf(p.getString("mode", "CONFIRM")!!) }.getOrDefault(ControlMode.CONFIRM)
         set(v) = p.edit().putString("mode", v.name).apply()
+    var readAloud: Boolean
+        get() = p.getBoolean("readAloud", false)
+        set(v) = p.edit().putBoolean("readAloud", v).apply()
+    /** Guide me looks again at most this often. */
+    var guideSeconds: Int
+        get() = p.getInt("guideSeconds", 30)
+        set(v) = p.edit().putInt("guideSeconds", v).apply()
     var disclosureAccepted: Boolean
         get() = p.getBoolean("disclosure", false)
         set(v) = p.edit().putBoolean("disclosure", v).apply()

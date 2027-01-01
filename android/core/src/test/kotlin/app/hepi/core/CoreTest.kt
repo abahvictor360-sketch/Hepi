@@ -232,3 +232,110 @@ class AiTest {
         assertTrue(runCatching { makeClient(AiSettings("openai", "", "", "")) }.exceptionOrNull()?.message!!.contains("Add your OpenAI key"))
     }
 }
+
+// ---------- Pictures of the screen, and Guide me ----------
+
+private class CameraDevice(current: Screen, val jpeg: ByteArray?) : Device {
+    var current = current
+    var shots = 0
+    override suspend fun screen() = current
+    override suspend fun perform(action: DeviceAction) = "OK"
+    override suspend fun apps() = emptyList<String>()
+    override suspend fun screenshot(): ByteArray? { shots++; return jpeg }
+}
+
+class PictureTest {
+    private val chart = Screen("com.example.trade", "Trader", "EUR/USD", listOf(ScreenNode("n1", "image", "Chart"), ScreenNode("n2", "button", "Buy", clickable = true)))
+    private val ctx = AgentContext(profileText(emptyMap(), ""), "", { ControlMode.WATCH })
+
+    @Test fun looksAtChartsAndKeepsOnlyTheNewestPicture() = runTest {
+        val device = CameraDevice(chart, byteArrayOf(1, 2, 3))
+        val ai = ScriptedAi { turn, _ ->
+            when (turn) {
+                0, 1 -> tools(use("look_at_screen"))
+                else -> AiReply(listOf(Block.Text("It's trending up since 9am. Not financial advice.")), "end_turn")
+            }
+        }
+        val ui = FakeUi()
+        Agent("What is this chart doing?", ai, device, ui, ctx, settle = 0).run()
+        assertEquals("a picture works in Watch mode: it only looks", 2, device.shots)
+        val last = ai.seen.last()
+        val images = last.flatMap { it.blocks }.filterIsInstance<Block.Image>()
+        assertEquals(1, images.size)
+        assertEquals("AQID", images[0].base64)
+        assertTrue(last.flatMap { it.blocks }.any { it is Block.Text && it.text.contains("an earlier picture") })
+    }
+
+    @Test fun neverPhotographsPasswordsPaymentsOrCaptchas() = runTest {
+        val device = CameraDevice(loginScreen, byteArrayOf(9))
+        val ai = ScriptedAi { turn, msgs ->
+            if (turn == 0) tools(use("look_at_screen"))
+            else {
+                val r = msgs.last().blocks.filterIsInstance<Block.ToolResult>().single()
+                assertTrue(r.isError && r.content.contains("doesn't take pictures"))
+                AiReply(listOf(Block.Text("OK")), "end_turn")
+            }
+        }
+        Agent("Look", ai, device, FakeUi(), ctx, settle = 0).run()
+        assertEquals(0, device.shots)
+        assertFalse(ai.seen.last().flatMap { it.blocks }.any { it is Block.Image })
+    }
+
+    @Test fun sendsPicturesInEachServicesFormat() = runTest {
+        var sent = ""
+        val http = Http { _, _, body -> sent = body; 200 to """{"content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn","choices":[{"message":{"content":"hi"},"finish_reason":"stop"}]}""" }
+        val msg = listOf(Msg("user", listOf(Block.Text("What's this?"), Block.Image("image/jpeg", "AQID"))))
+        ClaudeClient("k", "m", http).create("s", emptyList(), msg)
+        val c = JSONObject(sent).getJSONArray("messages").getJSONObject(0).getJSONArray("content").getJSONObject(1)
+        assertEquals("image", c.getString("type"))
+        assertEquals("AQID", c.getJSONObject("source").getString("data"))
+        OpenAiClient(Services.byId("openai"), "k", "m", http = http).create("s", emptyList(), msg)
+        val parts = JSONObject(sent).getJSONArray("messages").getJSONObject(1).getJSONArray("content")
+        assertEquals("data:image/jpeg;base64,AQID", parts.getJSONObject(1).getJSONObject("image_url").getString("url"))
+    }
+}
+
+class GuideTest {
+    @Test fun readsSuggestionsAndFallsBackToText() {
+        val r = Guide.parse("Sure: {\"summary\": \"A chat with Sam.\", \"suggestions\": [\"Reply that you're on your way\", \"\", \"Call Sam\", \"a\", \"b\"]}")
+        assertEquals("A chat with Sam.", r.summary)
+        assertEquals(listOf("Reply that you're on your way", "Call Sam", "a"), r.suggestions)
+        assertEquals(GuideReply("Just some text.", emptyList()), Guide.parse("Just some text."))
+    }
+
+    @Test fun sendsNoProfileAndNoPictureOfSensitiveScreens() = runTest {
+        val ai = ScriptedAi { _, _ -> AiReply(listOf(Block.Text("{\"summary\":\"Checkout.\",\"suggestions\":[]}")), "end_turn") }
+        val ctx = AgentContext(profileText(mapOf("Full name" to "Ada Obi"), ""), rulesText("British English"), { ControlMode.CONFIRM })
+        val r = Guide(ai).look(loginScreen, byteArrayOf(1), ctx)
+        assertEquals("Checkout.", r.summary)
+        val blocks = ai.seen.single().single().blocks
+        assertFalse(blocks.any { it is Block.Image })
+        val text = (blocks[0] as Block.Text).text
+        assertFalse(text.contains("Ada Obi"))
+        assertTrue(text.contains("British English"))
+    }
+
+    @Test fun takesPicturesOnlyWhenTheyHelp() {
+        assertTrue(Guide.wantsPicture(Screen("p", "Trader", "", listOf(ScreenNode("n1", "image", "Price chart")) + (1..30).map { ScreenNode("t$it", "text", "some words here") })))
+        assertFalse(Guide.wantsPicture(Screen("p", "Mail", "", (1..30).map { ScreenNode("t$it", "text", "some words here") })))
+        assertFalse("never of sensitive screens", Guide.wantsPicture(loginScreen))
+    }
+
+    @Test fun looksOnlyWhenTheScreenChangesAndPausesWhenUnused() {
+        var t = 0L
+        val pacer = GuidePacer(intervalMs = 30_000, maxUnused = 2) { t }
+        val a = Screen("p", "App", "A", listOf(ScreenNode("n1", "text", "Hello")))
+        val b = a.copy(title = "B")
+        assertTrue(pacer.shouldLook(a)); pacer.looked(a)
+        t += 60_000
+        assertFalse("same screen", pacer.shouldLook(a.copy(nodes = listOf(ScreenNode("n9", "text", "Hello")))))
+        t += 1_000
+        assertTrue(pacer.shouldLook(b)); pacer.looked(b)
+        t += 5_000
+        assertFalse("too soon", pacer.shouldLook(a))
+        t += 60_000
+        assertFalse("paused after 2 unused updates", pacer.shouldLook(a))
+        pacer.used()
+        assertTrue(pacer.shouldLook(a))
+    }
+}

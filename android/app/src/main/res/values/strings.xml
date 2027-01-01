@@ -6,7 +6,7 @@
     <string name="service_description">Hepi uses this to do the tasks you ask for. While a task runs, it reads the text and buttons of the app in front of you and taps, types and scrolls there. What it reads goes to the AI service you chose, only to decide the next step. Hepi never reads or types passwords or payment details, and it asks you before sending, paying, buying, deleting or agreeing to anything.</string>
 
     <string name="disclosure_title">How Hepi uses Accessibility</string>
-    <string name="disclosure_body">Hepi uses Android\'s Accessibility Service to do the tasks you ask for.\n\n• What it reads: while a task is running, or when you ask about the screen, Hepi reads the text and buttons of the app in front of you.\n\n• What it does: it taps, types and scrolls in that app for you, and shows you each step.\n\n• Where it goes: what Hepi reads is sent to the AI service you chose in settings (for example Claude), only to decide the next step. Hepi doesn\'t store it, sell it or use it for anything else.\n\n• What it never does: read or type passwords, sign-in codes or payment details, solve CAPTCHAs, or change its own permissions. It asks you before sending, paying, buying, deleting, installing or agreeing to anything.\n\nYou can turn this off at any time in Android\'s Accessibility settings.</string>
+    <string name="disclosure_body">Hepi uses Android\'s Accessibility Service to do the tasks you ask for.\n\n• What it reads: while a task is running, when you ask about the screen, or while you have Guide me turned on, Hepi reads the text and buttons of the app in front of you. When the text isn\'t enough (a chart or a photo), it can take a picture of the screen, but never of screens with passwords, payment details or CAPTCHAs.\n\n• What it does: it taps, types and scrolls in that app for you, and shows you each step.\n\n• Where it goes: what Hepi reads is sent to the AI service you chose in settings (for example Claude), only to decide the next step. Hepi doesn\'t store it, sell it or use it for anything else.\n\n• What it never does: read or type passwords, sign-in codes or payment details, solve CAPTCHAs, or change its own permissions. It asks you before sending, paying, buying, deleting, installing or agreeing to anything.\n\nYou can turn this off at any time in Android\'s Accessibility settings.</string>
     <string name="disclosure_agree">Agree and open settings</string>
     <string name="disclosure_decline">No thanks</string>
 
@@ -47,4 +47,6 @@
     <string name="about_body">Hepi is a personal AI assistant that sits on top of your screen, explains what it sees and does tasks for you, while you stay in control.</string>
     <string name="about_developer">Made by letvicdoit: https://letvicdoit.com</string>
     <string name="about_version">Version %1$s</string>
+    <string name="read_aloud">Read Hepi\'s replies aloud</string>
+    <string name="guide_every">Guide me looks again at most every</string>
 </resources>
