@@ -257,7 +257,7 @@ export class Panel {
   // ---------- Blocks ----------
 
   private setupNotice() {
-    return `<div class="notice"><strong>Welcome to Hepi.</strong> Choose an AI in Settings to start: Claude with your API key, or a free model on this computer.
+    return `<div class="notice"><strong>Welcome to Hepi.</strong> Choose an AI in Settings to start: Claude, a free offline model (one click to install), or another AI service with your key.
       <div class="quick"><button class="btn primary" data-act="settings">${ICONS.settings}Open settings</button></div></div>`;
   }
 

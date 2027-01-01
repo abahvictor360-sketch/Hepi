@@ -33,7 +33,12 @@ export interface Settings {
   apiBaseUrl: string; // blank = default Anthropic API. Used for local testing.
   guideIntervalSec: number; // minimum seconds between Guide me updates
   // Which AI does the thinking: Claude with the user's key, or a model running on this computer.
-  provider: "claude" | "local";
+  provider: "claude" | "local" | "cloud";
+  cloudService: string; // id from CLOUD_SERVICES
+  cloudKeys: Record<string, string>; // one key per service, kept when switching
+  cloudModel: string;
+  cloudUrl: string; // only for the "custom" service
+  cloudVision: boolean;
   localKind: "ollama" | "openai"; // Ollama's own API, or any OpenAI-compatible server (LM Studio, llama.cpp, Jan…)
   localUrl: string;
   localModel: string;
@@ -83,6 +88,11 @@ export const DEFAULT_SETTINGS: Settings = {
   apiBaseUrl: "",
   guideIntervalSec: 30,
   provider: "claude",
+  cloudService: "openai",
+  cloudKeys: {},
+  cloudModel: "",
+  cloudUrl: "",
+  cloudVision: true,
   localKind: "ollama",
   localUrl: "http://localhost:11434",
   localModel: "",

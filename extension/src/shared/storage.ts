@@ -90,8 +90,8 @@ export async function clearLog(): Promise<void> {
 
 export async function exportAll(): Promise<string> {
   const data = await chrome.storage.local.get(null);
-  // Never include the API key in an export.
-  if (data.settings) data.settings = { ...data.settings, apiKey: "" };
+  // Never include API keys in an export.
+  if (data.settings) data.settings = { ...data.settings, apiKey: "", localApiKey: "", cloudKeys: {} };
   // Keep the export small: list documents without their file bytes.
   if (Array.isArray(data.documents)) data.documents = data.documents.map((d: StoredDocument) => ({ ...d, data: "" }));
   return JSON.stringify(data, null, 2);

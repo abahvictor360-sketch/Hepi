@@ -33,11 +33,12 @@
     <main id="main">
       <section id="start" aria-labelledby="start-h">
         <h2 id="start-h">Getting started</h2>
-        <p class="muted">Hepi needs an AI to read pages and decide what to do. Use Claude with your own API key (best results, you pay Anthropic for what you use), or a free AI model that runs on your own computer (no key, works offline).</p>
+        <p class="muted">Hepi needs an AI to read pages and decide what to do. Use Claude with your own API key (best results), a free model that runs on your own computer (no key, works offline), or another AI service you already pay for.</p>
         <fieldset class="field">
           <legend>Which AI should Hepi use?</legend>
           <label class="choice"><input type="radio" name="provider" value="claude" /> <span><strong>Claude</strong> (recommended): most accurate. Needs a Claude API key.</span></label>
-          <label class="choice"><input type="radio" name="provider" value="local" /> <span><strong>Local model</strong>: free and private, runs on this computer with Ollama or LM Studio. Slower and less accurate on hard pages.</span></label>
+          <label class="choice"><input type="radio" name="provider" value="local" /> <span><strong>Free offline model</strong>: private, no key, runs on this computer. Pick one below and Hepi installs it. Slower and less accurate on hard pages.</span></label>
+          <label class="choice"><input type="radio" name="provider" value="cloud" /> <span><strong>Other AI service</strong>: OpenAI, Google Gemini, OpenRouter, Groq, Mistral, DeepSeek, xAI or any OpenAI-compatible service, with your own key.</span></label>
         </fieldset>
 
         <div id="claudeBox" class="group">
@@ -56,6 +57,34 @@
         </div>
 
         <div id="localBox" class="group" hidden>
+          <div id="ollamaMissing" class="notice-box" hidden>
+            <p><strong>Hepi couldn't find Ollama on this computer.</strong> Ollama is a free app that runs AI models offline.</p>
+            <ol>
+              <li>Download it from <strong>ollama.com</strong> (Windows, Mac or Linux) and install it.</li>
+              <li>Open it. It runs quietly in the background.</li>
+              <li>Press <strong>Check again</strong>, then install a model below.</li>
+            </ol>
+            <button type="button" class="btn" id="checkOllama">Check again</button>
+          </div>
+          <div id="catalog">
+            <h3 id="catalog-h">Pick a model</h3>
+            <p class="hint">One click downloads it and Hepi starts using it. Models that need more memory than your computer has will be very slow.</p>
+            <ul class="models" id="offlineList" aria-labelledby="catalog-h"></ul>
+            <details id="ownModel">
+              <summary>Add your own model</summary>
+              <div class="field">
+                <label for="customPull">Model name</label>
+                <div class="row">
+                  <input id="customPull" spellcheck="false" placeholder="e.g. phi4-mini or hf.co/user/repo:Q4_K_M" />
+                  <button type="button" class="btn" id="pullCustom">Download and use</button>
+                </div>
+                <p class="hint">Any model from ollama.com/library, or a GGUF model from Hugging Face (<kbd>hf.co/…</kbd>). It needs to support tools to do tasks. Already installed it? Type its name under <strong>Model</strong> below.</p>
+                <div class="pull" id="customProgress" hidden></div>
+              </div>
+            </details>
+          </div>
+          <p class="hint" id="otherAppHint" hidden>With LM Studio, Jan or llama.cpp, download a model in that app and start its server, then press <strong>Find my models</strong>.</p>
+          <h3>Your model</h3>
           <div class="grid">
             <div class="field">
               <label for="localKind">Model app</label>
@@ -76,9 +105,9 @@
               <datalist id="localModels"></datalist>
               <button type="button" class="btn" id="findModels">Find my models</button>
             </div>
-            <p class="hint">Pick a model that can use tools, such as <strong>qwen3</strong>, <strong>llama3.1</strong> or <strong>mistral-small</strong>. With Ollama: install it from ollama.com, then run <kbd>ollama pull qwen3:8b</kbd>.</p>
+            <p class="hint">The model Hepi uses. It must support tools, such as <strong>qwen3</strong>, <strong>llama3.1</strong> or <strong>mistral-small</strong>.</p>
           </div>
-          <label class="choice"><input type="checkbox" id="localVision" /> <span>This model can see screenshots (for example qwen2.5-vl or gemma3). Helps Guide me with charts.</span></label>
+          <label class="choice"><input type="checkbox" id="localVision" /> <span>This model can see screenshots (for example qwen3-vl or mistral-small3.2). Helps Guide me with charts.</span></label>
           <details>
             <summary>More options</summary>
             <div class="field">
@@ -87,6 +116,37 @@
             </div>
             <p class="hint">If Ollama refuses Hepi, start it with <kbd>OLLAMA_ORIGINS=chrome-extension://*</kbd>. Hepi only talks to addresses on this computer that you enter here.</p>
           </details>
+        </div>
+
+        <div id="cloudBox" class="group" hidden>
+          <div class="field">
+            <label for="cloudService">Service</label>
+            <select id="cloudService"></select>
+            <p class="hint" id="cloudNote"></p>
+          </div>
+          <div class="field" id="cloudUrlField" hidden>
+            <label for="cloudUrl">Address</label>
+            <input id="cloudUrl" spellcheck="false" placeholder="https://api.example.com/v1" />
+            <p class="hint">The OpenAI-compatible address, usually ending in <kbd>/v1</kbd>.</p>
+          </div>
+          <div class="field">
+            <label for="cloudKey" id="cloudKeyLabel">API key</label>
+            <div class="row">
+              <input id="cloudKey" type="password" autocomplete="off" spellcheck="false" />
+              <button type="button" class="btn" id="toggleCloudKey" aria-pressed="false">Show</button>
+            </div>
+            <p class="hint" id="cloudKeyHint"></p>
+          </div>
+          <div class="field">
+            <label for="cloudModel">Model</label>
+            <div class="row">
+              <input id="cloudModel" list="cloudModels" spellcheck="false" />
+              <datalist id="cloudModels"></datalist>
+              <button type="button" class="btn" id="findCloudModels">Find models</button>
+            </div>
+            <p class="hint">Pick a model that supports tools (function calling). <strong>Find models</strong> lists everything your key can use.</p>
+          </div>
+          <label class="choice"><input type="checkbox" id="cloudVision" /> <span>This model can see screenshots. Helps Guide me with charts.</span></label>
         </div>
 
         <div class="row">

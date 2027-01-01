@@ -101,6 +101,10 @@ function script(body) {
   return say("I don't know this test.");
 }
 
+const installed = ["qwen3:8b", "llama3.1:8b"];
+const pulls = [];
+const cloudChats = [];
+
 function parseWav(buf) {
   const i = buf.indexOf("RIFF");
   if (i < 0) return null;
@@ -114,12 +118,39 @@ const fake = await listen(
     req.on("end", () => {
       const raw = Buffer.concat(chunks);
       const json = (code, obj) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(obj));
+      // A stand-in for an online AI service (OpenAI-compatible), reached as the "Other" service.
+      if (req.url.startsWith("/cloud/v1/")) {
+        if (req.headers.authorization !== "Bearer CK-123") return json(401, { error: { message: "Invalid API key" } });
+        if (req.url === "/cloud/v1/models") return json(200, { data: [{ id: "test-cloud-model" }, { id: "text-embedding-3" }, { id: "other-model" }] });
+        const body = JSON.parse(raw.toString());
+        cloudChats.push(body);
+        return json(200, { choices: [{ finish_reason: "stop", message: { role: "assistant", content: "CLOUD: This is a listening exercise page." } }], usage: { cost: 0.0021 } });
+      }
       // Like real Ollama: refuse browser origins it doesn't know. Hepi must not send one.
       if ((req.headers.origin ?? "").startsWith("chrome-extension://")) {
         refusedOrigin++;
         return res.writeHead(403).end("forbidden");
       }
-      if (req.url === "/api/tags") return json(200, { models: [{ name: "qwen3:8b" }, { name: "llama3.1:8b" }] });
+      if (req.url === "/api/tags") return json(200, { models: installed.map((name) => ({ name })) });
+      if (req.url === "/api/pull") {
+        const { model, stream } = JSON.parse(raw.toString());
+        pulls.push({ model, stream });
+        res.writeHead(200, { "content-type": "application/x-ndjson" });
+        if (model === "nope") return res.end(JSON.stringify({ status: "pulling manifest" }) + "\n" + JSON.stringify({ error: "pull model manifest: file does not exist" }) + "\n");
+        const lines = [{ status: "pulling manifest" }];
+        for (let i = 1; i <= 5; i++) lines.push({ status: "pulling abc", digest: "sha256:abc", total: 2.5e9, completed: i * 0.5e9 });
+        lines.push({ status: "verifying sha256 digest" }, { status: "writing manifest" }, { status: "success" });
+        let i = 0;
+        const tick = setInterval(() => {
+          res.write(JSON.stringify(lines[i++]) + "\n");
+          if (i === lines.length) {
+            clearInterval(tick);
+            installed.push(model);
+            res.end();
+          }
+        }, 60);
+        return;
+      }
       if (req.url === "/api/chat") {
         const body = JSON.parse(raw.toString());
         chats.push(body);
@@ -262,6 +293,78 @@ try {
   await page.screenshot({ path: `${shots}/local-guide.png` });
   await panel.locator("button.guide-btn").click();
   step("Guide me works with the local model");
+
+  // One-click install of a free offline model from the catalogue.
+  {
+    const o = await context.newPage();
+    await o.goto(optionsUrl);
+    const card = (name) => o.locator("#offlineList li", { has: o.locator(".name", { hasText: new RegExp(`^${name}\\b`) }) });
+    await card("Qwen3 8B").locator(".tag", { hasText: "In use" }).waitFor({ timeout: 10000 });
+    assert.equal(await card("Qwen3 8B").locator(".tag", { hasText: "Recommended" }).count(), 1);
+    await card("Llama 3.1 8B").getByRole("button", { name: "Use" }).waitFor();
+    await card("Qwen3 4B").getByRole("button", { name: "Install" }).click();
+    await card("Qwen3 4B").locator("progress").waitFor();
+    await o.locator("#offlineList").screenshot({ path: `${shots}/local-installing.png` });
+    await o.locator("#keyStatus", { hasText: "Hepi now uses qwen3:4b" }).waitFor({ timeout: 10000 });
+    await card("Qwen3 4B").locator(".tag", { hasText: "In use" }).waitFor();
+    assert.deepEqual(pulls[0], { model: "qwen3:4b", stream: true });
+    let saved = await sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings);
+    assert.equal(saved.localModel, "qwen3:4b");
+    assert.equal(saved.provider, "local");
+    // Add your own model: a wrong name gets a clear message.
+    await o.locator("#ownModel summary").click();
+    await o.locator("#customPull").fill("nope");
+    await o.locator("#pullCustom").click();
+    await o.locator("#keyStatus", { hasText: 'no model called "nope"' }).waitFor({ timeout: 10000 });
+    await o.locator("#customPull").fill("ollama pull phi4-mini");
+    await o.locator("#pullCustom").click();
+    await o.locator("#keyStatus", { hasText: "Hepi now uses phi4-mini" }).waitFor({ timeout: 10000 });
+    assert.equal(await o.locator("#localModel").inputValue(), "phi4-mini");
+    await o.screenshot({ path: `${shots}/local-catalog.png`, fullPage: false });
+    step("installed a catalogue model with one click, then a model of my own by name");
+
+    // Another AI service with its own key.
+    await o.locator('input[name="provider"][value="cloud"]').check();
+    await o.locator("#cloudBox").waitFor();
+    await o.locator("#cloudService").selectOption("gemini");
+    assert.equal(await o.locator("#cloudModel").inputValue(), "gemini-2.5-flash", "suggested model filled in");
+    await o.locator("#cloudKey").fill("GEMINI-KEY");
+    await o.locator("#cloudService").selectOption("custom");
+    assert.equal(await o.locator("#cloudKey").inputValue(), "", "each service keeps its own key");
+    await o.locator("#cloudUrl").fill(`${fake}/cloud/v1`);
+    await o.locator("#cloudKey").fill("CK-123");
+    await o.locator("#findCloudModels").click();
+    await o.locator("#keyStatus", { hasText: "Found 2 models" }).waitFor({ timeout: 10000 });
+    await o.locator("#cloudModel").fill("test-cloud-model");
+    await o.locator("#saveKey").click();
+    await o.locator("#testKey").click();
+    await o.locator("#keyStatus", { hasText: "Connected to test-cloud-model" }).waitFor({ timeout: 10000 });
+    saved = await sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings);
+    assert.deepEqual(saved.cloudKeys, { gemini: "GEMINI-KEY", custom: "CK-123" });
+    assert.equal(saved.provider, "cloud");
+    const exported = await sw.evaluate(async () => {
+      const d = await chrome.storage.local.get(null);
+      return d;
+    });
+    assert.ok(exported.settings.cloudKeys.custom, "keys stored locally");
+    await o.locator("#start").screenshot({ path: `${shots}/cloud-settings.png` });
+    await o.close();
+
+    const before = chats.length;
+    await page.bringToFront();
+    const newTask = panel.locator("button", { hasText: "New task" });
+    if (await newTask.count()) await newTask.click();
+    const box = panel.locator("textarea, input").first();
+    await box.fill("What is this page for?");
+    await box.press("Enter");
+    await panel.locator(".msg.hepi", { hasText: "CLOUD: This is a listening exercise page." }).waitFor({ timeout: 15000 });
+    const c = cloudChats.find((x) => x.tools);
+    assert.ok(c, "the task went to the chosen service with tools");
+    assert.equal(c.model, "test-cloud-model");
+    assert.equal(chats.length, before, "nothing went to the local model");
+    await page.screenshot({ path: `${shots}/cloud-task.png` });
+    step("another AI service: per-service keys, model list, connection test and a task");
+  }
 
   console.log("\nLOCAL E2E PASSED");
 } catch (e) {

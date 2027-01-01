@@ -1,6 +1,7 @@
 // Model providers. Hepi speaks the Claude message format internally; a local model (Ollama, LM Studio,
 // llama.cpp, Jan, vLLM…) is reached through a translator, so the agent loop works the same with either.
 import Anthropic from "@anthropic-ai/sdk";
+import { cloudService, shortName, type CloudService } from "../shared/catalog";
 import type { Settings } from "../shared/types";
 import { costOf, makeClient, supportsFallbacks } from "./ai";
 
@@ -41,13 +42,25 @@ export class LocalModelError extends Error {}
 
 /** Is Hepi set up enough to run a task? */
 export function isReady(s: Settings): boolean {
-  return s.provider === "local" ? Boolean(s.localUrl.trim() && s.localModel.trim()) : Boolean(s.apiKey);
+  if (s.provider === "local") return Boolean(s.localUrl.trim() && s.localModel.trim());
+  if (s.provider === "cloud") {
+    const svc = cloudService(s.cloudService);
+    return Boolean(s.cloudModel.trim() && (svc.id === "custom" ? s.cloudUrl.trim() : s.cloudKeys?.[svc.id]?.trim()));
+  }
+  return Boolean(s.apiKey);
 }
 
 export function makeModelClient(s: Settings): ModelClient {
   if (s.provider === "local") {
     if (!s.localModel.trim()) throw new LocalModelError("Choose a local model in Hepi settings first (AI model → Local model).");
     return new LocalClient(s);
+  }
+  if (s.provider === "cloud") {
+    const svc = cloudService(s.cloudService);
+    if (svc.id === "custom" && !s.cloudUrl.trim()) throw new LocalModelError("Enter the address of your AI service in Hepi settings.");
+    if (svc.id !== "custom" && !s.cloudKeys?.[svc.id]?.trim()) throw new LocalModelError(`Add your ${shortName(svc)} key in Hepi settings.`);
+    if (!s.cloudModel.trim()) throw new LocalModelError(`Choose a ${shortName(svc)} model in Hepi settings.`);
+    return new CloudClient(s, svc);
   }
   if (!s.apiKey) throw new LocalModelError("Add your Claude API key in Hepi settings, or choose a free local model there.");
   return new ClaudeClient(s);
@@ -161,11 +174,29 @@ export function toOllamaBody(model: string, msgs: PlainMessage[], tools: Tool[] 
   };
 }
 
-export function toOpenAIBody(model: string, msgs: PlainMessage[], tools: Tool[] | undefined, maxTokens: number, schema?: Record<string, unknown>) {
+export interface OpenAIOptions {
+  /** How to ask for a JSON reply: a strict schema (default), a loose schema, or plain JSON mode. */
+  json?: "strict" | "schema" | "object";
+  /** OpenAI's newer models want max_completion_tokens and the default temperature. */
+  openaiStyle?: boolean;
+}
+
+export function toOpenAIBody(
+  model: string,
+  msgs: PlainMessage[],
+  tools: Tool[] | undefined,
+  maxTokens: number,
+  schema?: Record<string, unknown>,
+  opts: OpenAIOptions = {},
+) {
+  const json = opts.json ?? "strict";
+  if (schema && json === "object") {
+    // JSON mode has no schema, so describe it in the instructions.
+    msgs = msgs.map((m, i) => (i === 0 && m.role === "system" ? { ...m, text: `${m.text}\n\nReply with only a JSON object that matches this JSON schema:\n${JSON.stringify(schema)}` } : m));
+  }
   return {
     model,
-    max_tokens: maxTokens,
-    temperature: 0.2,
+    ...(opts.openaiStyle ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens, temperature: 0.2 }),
     messages: msgs.map((m) => {
       if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.text };
       if (m.role === "assistant")
@@ -187,7 +218,12 @@ export function toOpenAIBody(model: string, msgs: PlainMessage[], tools: Tool[] 
       return { role: m.role, content: m.text };
     }),
     ...(tools?.length ? { tools: tools.map(toFunction) } : {}),
-    ...(schema ? { response_format: { type: "json_schema", json_schema: { name: "reply", schema, strict: true } } } : {}),
+    ...(schema
+      ? {
+          response_format:
+            json === "object" ? { type: "json_object" } : { type: "json_schema", json_schema: { name: "reply", schema, strict: json === "strict" } },
+        }
+      : {}),
   };
 }
 
@@ -335,6 +371,124 @@ async function localFetch(s: Settings, url: string, init: RequestInit): Promise<
   }
 }
 
+// ---------- Other AI services (OpenAI-compatible) ----------
+
+export function cloudBase(s: Settings, svc: CloudService = cloudService(s.cloudService)): string {
+  return (svc.id === "custom" ? s.cloudUrl : svc.url).trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+}
+
+class CloudClient implements ModelClient {
+  readonly local = false;
+  readonly vision: boolean;
+  readonly label: string;
+  private jsonMode: OpenAIOptions["json"];
+  constructor(
+    private s: Settings,
+    private svc: CloudService,
+  ) {
+    this.vision = s.cloudVision;
+    this.label = `${s.cloudModel} (${svc.id === "custom" ? hostOf(s.cloudUrl) : shortName(svc)})`;
+    this.jsonMode = svc.json;
+  }
+
+  async create(req: ChatRequest): Promise<ChatResponse> {
+    const s = this.s;
+    // These models have large context windows, so keep the whole history like Claude does.
+    const msgs = toPlainMessages(req.system, req.messages, { vision: this.vision, trimPages: false });
+    const names = new Set((req.tools ?? []).map((t) => t.name));
+    const send = (json: OpenAIOptions["json"]) =>
+      cloudFetch(s, this.svc, `${cloudBase(s, this.svc)}/chat/completions`, {
+        method: "POST",
+        body: JSON.stringify(toOpenAIBody(s.cloudModel, msgs, req.tools, req.maxTokens, req.jsonSchema, { json, openaiStyle: this.svc.openaiStyle })),
+        signal: req.signal,
+      });
+    let data: Record<string, any>;
+    try {
+      data = (await send(this.jsonMode)) as Record<string, any>;
+    } catch (e) {
+      // Some models don't take a JSON schema; fall back to plain JSON mode once, and remember.
+      if (!(req.jsonSchema && this.jsonMode !== "object" && e instanceof CloudFormatError)) throw e;
+      this.jsonMode = "object";
+      data = (await send("object")) as Record<string, any>;
+    }
+    const choice = data.choices?.[0] ?? {};
+    const m = choice.message ?? {};
+    const calls = (m.tool_calls ?? []).map((c: any) => ({ name: c.function?.name ?? "", args: c.function?.arguments, id: c.id }));
+    const text = typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((p: any) => p.text ?? "").join("") : "";
+    // OpenRouter reports the price of each call; other services don't, so cost stays 0 there.
+    const cost = Number(data.usage?.cost ?? 0) || 0;
+    return { content: fromLocalReply(text, calls, names), stopReason: choice.finish_reason === "length" ? "max_tokens" : "end_turn", costUsd: cost };
+  }
+}
+
+class CloudFormatError extends LocalModelError {}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "your service";
+  }
+}
+
+async function cloudFetch(s: Settings, svc: CloudService, url: string, init: RequestInit): Promise<unknown> {
+  const key = svc.id === "custom" ? (s.cloudKeys?.custom ?? "") : (s.cloudKeys?.[svc.id] ?? "");
+  const name = svc.id === "custom" ? "your AI service" : shortName(svc);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      headers: {
+        "content-type": "application/json",
+        ...(key ? { authorization: `Bearer ${key.trim()}` } : {}),
+        ...(svc.id === "openrouter" ? { "x-title": "Hepi" } : {}),
+      },
+    });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new LocalModelError(`Couldn't reach ${name}. Check your internet connection${svc.id === "custom" ? " and the address in settings" : ""}.`);
+  }
+  const text = await res.text();
+  if (!res.ok) {
+    let detail = text;
+    try {
+      const j = JSON.parse(text);
+      const e = Array.isArray(j) ? j[0]?.error : j.error;
+      detail = String(e?.message ?? e ?? j.message ?? text);
+    } catch {
+      /* not JSON */
+    }
+    detail = detail.slice(0, 300);
+    if (res.status === 401 || (res.status === 403 && /key|auth|permission/i.test(detail)))
+      throw new LocalModelError(`${name} didn't accept your key. Check it in Hepi settings.`);
+    if (res.status === 402) throw new LocalModelError(`Your ${name} account is out of credit. Add credit on their website, or pick another AI in settings.`);
+    if (res.status === 429) throw new LocalModelError(`${name} says you've hit a rate or usage limit. Wait a minute, or check your plan. (${detail})`);
+    if (res.status === 400 && /response_format|json_schema|structured/i.test(detail)) throw new CloudFormatError(detail);
+    if (res.status === 404 || /model.*(not found|does not exist|not exist|invalid)/i.test(detail))
+      throw new LocalModelError(`${name} doesn't have the model "${s.cloudModel}". Press "Find models" in settings and pick one from the list.`);
+    if (/tool|function/i.test(detail) && /support/i.test(detail))
+      throw new LocalModelError(`"${s.cloudModel}" can't use tools, so it can't do tasks. Pick another model.`);
+    if (/image|vision|multimodal/i.test(detail) && /support/i.test(detail))
+      throw new LocalModelError(`"${s.cloudModel}" can't read images. Turn off "can see screenshots" in settings.`);
+    throw new LocalModelError(`${name} error (${res.status}): ${detail}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new LocalModelError(`${name} sent a reply Hepi couldn't read.`);
+  }
+}
+
+/** Models the service offers, for the settings dropdown. */
+export async function listCloudModels(s: Settings): Promise<string[]> {
+  const svc = cloudService(s.cloudService);
+  const data = (await cloudFetch(s, svc, `${cloudBase(s, svc)}/models`, { method: "GET" })) as Record<string, any>;
+  const list: string[] = (data.data ?? data.models ?? []).map((m: any) => String(m.id ?? m.name ?? "").replace(/^models\//, ""));
+  // Leave out models that can't chat (speech, images, embeddings, moderation).
+  const skip = /embed|whisper|tts|dall-e|image|moderation|transcribe|audio|realtime|search|rerank|guard|davinci|babbage/i;
+  return [...new Set(list.filter((m) => m && !skip.test(m)))].sort();
+}
+
 /** Models installed on the local server, for the settings dropdown. */
 export async function listLocalModels(s: Settings): Promise<string[]> {
   const base = baseUrl(s.localKind, s.localUrl);
@@ -380,4 +534,70 @@ export async function allowLocalServers(urls: string[]): Promise<void> {
       ]
     : [];
   await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1], addRules: rules });
+}
+
+// ---------- One-click install of offline models (Ollama) ----------
+
+export interface PullProgress {
+  status: string;
+  completed: number; // bytes
+  total: number; // bytes, 0 when unknown
+}
+
+/**
+ * Downloads a model into Ollama (same as `ollama pull <model>`), reporting progress as it goes.
+ * Works for names from ollama.com/library and for GGUF models on Hugging Face (hf.co/user/repo).
+ */
+export async function pullOllamaModel(s: Settings, model: string, onProgress: (p: PullProgress) => void, signal?: AbortSignal): Promise<void> {
+  const base = baseUrl("ollama", s.localUrl);
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/pull`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model, stream: true }), signal });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new LocalModelError(`Couldn't reach Ollama at ${base}. Install it from ollama.com and open it, then try again.`);
+  }
+  if (res.status === 403)
+    throw new LocalModelError("Ollama refused Hepi. Set OLLAMA_ORIGINS=chrome-extension://* and restart Ollama.");
+  if (!res.ok || !res.body) throw new LocalModelError(`Ollama couldn't start the download (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  // Ollama downloads a model in several parts; add them up so the bar only moves forward.
+  const parts = new Map<string, { completed: number; total: number }>();
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  let done = false;
+  let shown = 0; // fraction already shown
+  for (;;) {
+    const { value, done: end } = await reader.read();
+    if (end) break;
+    buf += value;
+    const lines = buf.split("\n");
+    buf = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      let j: { status?: string; error?: string; digest?: string; total?: number; completed?: number };
+      try {
+        j = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (j.error) {
+        throw new LocalModelError(
+          /not found|does not exist|manifest/i.test(j.error) ? `Ollama has no model called "${model}". Check the name on ollama.com/library.` : `Download failed: ${j.error}`,
+        );
+      }
+      if (j.digest && j.total) parts.set(j.digest, { completed: j.completed ?? 0, total: j.total });
+      let completed = 0;
+      let total = 0;
+      for (const p of parts.values()) {
+        completed += p.completed;
+        total += p.total;
+      }
+      // A new part makes the total grow; keep the bar where it was rather than jump back.
+      if (total && completed / total < shown) completed = Math.round(shown * total);
+      if (total) shown = completed / total;
+      onProgress({ status: j.status ?? "", completed, total });
+      if (j.status === "success") done = true;
+    }
+  }
+  if (!done) throw new LocalModelError("The download stopped before it finished. Try again; it carries on where it left off.");
 }

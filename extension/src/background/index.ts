@@ -15,8 +15,9 @@ let hasApiKey = false;
 async function refreshSettings() {
   const s = await getSettings();
   mode = s.mode;
-  hasApiKey = isReady(s); // a Claude key, or a local model chosen
-  await allowLocalServers(s.provider === "local" || s.speechEngine === "server" ? [s.localUrl, s.speechUrl] : []).catch(() => {});
+  hasApiKey = isReady(s); // a Claude key, a local model, or another service set up
+  // Only addresses on this computer are affected (see allowLocalServers); the settings page needs it to install models.
+  await allowLocalServers([s.localUrl, s.speechUrl]).catch(() => {});
 }
 const ready = refreshSettings();
 

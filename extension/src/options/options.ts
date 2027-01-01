@@ -20,7 +20,8 @@ import {
 } from "../shared/storage";
 import { MAX_DOC_BYTES, base64ToBytes, docxText, formatOf, newDocId, sizeLabel } from "../shared/docs";
 import { DOCUMENT_KINDS, SPEECH_MODELS } from "../shared/types";
-import { listLocalModels, makeModelClient } from "../background/providers";
+import { listCloudModels, listLocalModels, makeModelClient, pullOllamaModel } from "../background/providers";
+import { CLOUD_SERVICES, OFFLINE_MODELS, cloudService, shortName } from "../shared/catalog";
 import { pdfTextLocally } from "./pdf";
 import type { ControlMode, DocumentKind, Profile, Settings, StoredDocument } from "../shared/types";
 
@@ -48,6 +49,14 @@ async function load() {
   $("localModel").value = settings.localModel;
   $("localApiKey").value = settings.localApiKey;
   $("localVision").checked = settings.localVision;
+  cloudKeys = { ...(settings.cloudKeys ?? {}) };
+  $<HTMLSelectElement>("cloudService").innerHTML = CLOUD_SERVICES.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
+  $<HTMLSelectElement>("cloudService").value = cloudService(settings.cloudService).id;
+  shownService = cloudService(settings.cloudService).id;
+  $("cloudUrl").value = settings.cloudUrl;
+  $("cloudModel").value = settings.cloudModel;
+  $("cloudVision").checked = settings.cloudVision;
+  showService();
   showProvider();
   $<HTMLTextAreaElement>("userRules").value = settings.userRules;
   siteRules = { ...settings.siteRules };
@@ -283,15 +292,22 @@ $("toggleKey").onclick = () => {
 const radio = (name: string) => document.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? "";
 
 function showProvider() {
-  const local = radio("provider") === "local";
-  $("claudeBox").hidden = local;
-  $("localBox").hidden = !local;
+  const p = radio("provider") || "claude";
+  $("claudeBox").hidden = p !== "claude";
+  $("localBox").hidden = p !== "local";
+  $("cloudBox").hidden = p !== "cloud";
+  if (p === "local") void refreshCatalog();
 }
 document.querySelectorAll<HTMLInputElement>('input[name="provider"]').forEach((r) => (r.onchange = showProvider));
 
 function aiForm(): Partial<Settings> {
   return {
-    provider: radio("provider") === "local" ? "local" : "claude",
+    provider: (["local", "cloud"].includes(radio("provider")) ? radio("provider") : "claude") as Settings["provider"],
+    cloudService: $<HTMLSelectElement>("cloudService").value,
+    cloudKeys: currentCloudKeys(),
+    cloudModel: $("cloudModel").value.trim(),
+    cloudUrl: $("cloudUrl").value.trim(),
+    cloudVision: $("cloudVision").checked,
     apiKey: $("apiKey").value.trim(),
     model: $<HTMLSelectElement>("model").value,
     localKind: $<HTMLSelectElement>("localKind").value === "openai" ? "openai" : "ollama",
@@ -306,6 +322,197 @@ $<HTMLSelectElement>("localKind").onchange = () => {
   const url = $("localUrl");
   const ollama = $<HTMLSelectElement>("localKind").value === "ollama";
   if (!url.value || /:11434|:1234\/v1/.test(url.value)) url.value = ollama ? "http://localhost:11434" : "http://localhost:1234/v1";
+  void refreshCatalog();
+};
+
+// ---------- Free offline models: catalogue and one-click install ----------
+
+let installed: string[] = [];
+let downloading: AbortController | null = null;
+
+const sameModel = (a: string, b: string) => a.replace(/:latest$/, "") === b.replace(/:latest$/, "");
+const gb = (n: number) => `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} GB`;
+
+async function refreshCatalog() {
+  const ollama = $<HTMLSelectElement>("localKind").value === "ollama";
+  $("catalog").hidden = !ollama;
+  $("otherAppHint").hidden = ollama;
+  if (!ollama) return ($("ollamaMissing").hidden = true);
+  try {
+    installed = await listLocalModels({ ...(await getSettings()), ...aiForm(), localKind: "ollama" } as Settings);
+    $("ollamaMissing").hidden = true;
+  } catch {
+    installed = [];
+    $("ollamaMissing").hidden = false;
+  }
+  $("localModels").innerHTML = installed.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("");
+  renderCatalog();
+}
+
+function renderCatalog() {
+  const current = $("localModel").value.trim();
+  const list = $("offlineList");
+  list.innerHTML = "";
+  for (const m of OFFLINE_MODELS) {
+    const have = installed.some((i) => sameModel(i, m.id));
+    const inUse = have && sameModel(current, m.id);
+    const li = document.createElement("li");
+    li.className = inUse ? "current" : "";
+    li.dataset.model = m.id;
+    const nameId = `m-${m.id.replace(/[^a-z0-9]/gi, "-")}`;
+    li.innerHTML = `
+      <div class="name" id="${nameId}">${escapeHtml(m.name)}
+        ${m.recommended ? '<span class="tag">Recommended</span>' : ""}
+        ${m.vision ? '<span class="tag plain">Sees screenshots</span>' : ""}
+        ${inUse ? '<span class="tag">In use</span>' : have ? '<span class="tag plain">Installed</span>' : ""}</div>
+      <div class="about">${escapeHtml(m.about)}</div>
+      <div class="meta">Download about ${m.download} · best with ${m.memory} memory or more · <code>${escapeHtml(m.id)}</code></div>
+      <div class="actions"></div>
+      <div class="pull" hidden></div>`;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `btn${inUse ? "" : " primary"}`;
+    btn.textContent = inUse ? "In use" : have ? "Use" : "Install";
+    btn.disabled = inUse || (Boolean(downloading) && !have);
+    btn.setAttribute("aria-describedby", nameId);
+    btn.onclick = () => (have ? useModel(m.id, m.vision) : installModel(m.id, m.vision, li.querySelector<HTMLElement>(".pull")!, btn));
+    li.querySelector(".actions")!.append(btn);
+    list.append(li);
+  }
+}
+
+async function useModel(id: string, vision: boolean | null) {
+  $("localModel").value = id;
+  if (vision !== null) $("localVision").checked = vision;
+  document.querySelectorAll<HTMLInputElement>('input[name="provider"]').forEach((r) => (r.checked = r.value === "local"));
+  $<HTMLSelectElement>("localKind").value = "ollama";
+  await saveSettings(aiForm());
+  status("keyStatus", `Hepi now uses ${id}, free and offline on this computer.`, "ok");
+  if (!installed.some((i) => sameModel(i, id))) installed.push(id);
+  renderCatalog();
+}
+
+async function installModel(id: string, vision: boolean | null, box: HTMLElement, btn: HTMLButtonElement) {
+  if (downloading) return;
+  downloading = new AbortController();
+  document.querySelectorAll<HTMLButtonElement>("#offlineList .btn.primary, #pullCustom").forEach((b) => b !== btn && (b.disabled = true));
+  btn.textContent = "Cancel";
+  btn.classList.remove("primary");
+  btn.onclick = () => downloading?.abort();
+  box.hidden = false;
+  box.innerHTML = `<progress max="100" aria-label="Downloading ${escapeHtml(id)}"></progress><span role="status">Starting download…</span>`;
+  const bar = box.querySelector("progress")!;
+  const text = box.querySelector("span")!;
+  let lastSaid = -10;
+  try {
+    const settings = { ...(await getSettings()), ...aiForm(), localKind: "ollama" } as Settings;
+    await pullOllamaModel(
+      settings,
+      id,
+      (p) => {
+        if (p.total) {
+          const pct = Math.floor((p.completed / p.total) * 100);
+          bar.value = pct;
+          // Update the spoken status every 10%, not on every chunk.
+          if (pct >= lastSaid + 10 || pct === 100) {
+            lastSaid = pct;
+            text.textContent = `Downloading ${pct}% (${gb(p.completed)} of ${gb(p.total)}). Keep this page open.`;
+          }
+        } else if (p.status) {
+          bar.removeAttribute("value");
+          text.textContent = p.status.startsWith("verifying") || p.status.startsWith("writing") ? "Almost done…" : "Preparing…";
+        }
+      },
+      downloading.signal,
+    );
+    downloading = null;
+    await useModel(id, vision);
+    if (box.id === "customProgress") box.textContent = `Installed ${id}. Hepi is using it now.`;
+  } catch (e) {
+    const cancelled = (e as Error).name === "AbortError";
+    downloading = null;
+    renderCatalog();
+    const msg = cancelled ? "Download cancelled. Start it again any time; it carries on where it left off." : friendlyError(e);
+    status("keyStatus", msg, cancelled ? "" : "err");
+    if (box.id === "customProgress") box.textContent = msg;
+  } finally {
+    $<HTMLButtonElement>("pullCustom").disabled = false;
+    if (box.id === "customProgress") {
+      $<HTMLButtonElement>("pullCustom").textContent = "Download and use";
+      $<HTMLButtonElement>("pullCustom").onclick = pullCustom;
+    }
+  }
+}
+
+function pullCustom() {
+  const id = $("customPull").value.trim().replace(/^ollama (pull|run) /, "");
+  if (!/^[\w.\-/:]+$/.test(id)) return status("keyStatus", "Type a model name, for example phi4-mini or hf.co/user/repo.", "err");
+  void installModel(id, null, $("customProgress"), $<HTMLButtonElement>("pullCustom"));
+}
+$<HTMLButtonElement>("pullCustom").onclick = pullCustom;
+$("checkOllama").onclick = () => void refreshCatalog();
+$("localModel").addEventListener("change", renderCatalog);
+
+// ---------- Other AI services ----------
+
+let cloudKeys: Record<string, string> = {};
+let shownService = "openai";
+
+function currentCloudKeys(): Record<string, string> {
+  const key = $("cloudKey").value.trim();
+  const next = { ...cloudKeys };
+  if (key) next[shownService] = key;
+  else delete next[shownService];
+  return next;
+}
+
+function showService() {
+  const svc = cloudService($<HTMLSelectElement>("cloudService").value);
+  shownService = svc.id;
+  $("cloudNote").textContent = svc.note;
+  $("cloudUrlField").hidden = svc.id !== "custom";
+  $("cloudKeyLabel").textContent = svc.id === "custom" ? "API key (if it needs one)" : `${shortName(svc)} API key`;
+  $("cloudKey").value = cloudKeys[svc.id] ?? "";
+  $("cloudKey").placeholder = svc.keyHint;
+  $("cloudKeyHint").textContent =
+    svc.id === "custom"
+      ? "Your key is sent only to the address above."
+      : `Create a key at ${svc.keyPage}. It's stored only in this browser and sent only to ${shortName(svc)}.`;
+  $("cloudModels").innerHTML = svc.models.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("");
+  $("cloudModel").placeholder = svc.models[0] ? `e.g. ${svc.models[0]}` : "model name";
+}
+
+$<HTMLSelectElement>("cloudService").onchange = () => {
+  cloudKeys = currentCloudKeys();
+  const prev = cloudService(shownService);
+  showService();
+  const svc = cloudService(shownService);
+  // Swap in this service's suggested model unless the user typed their own.
+  const model = $("cloudModel");
+  if (!model.value || prev.models.includes(model.value)) model.value = svc.models[0] ?? "";
+  $("cloudVision").checked = svc.vision;
+};
+
+$("toggleCloudKey").onclick = () => {
+  const input = $("cloudKey");
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  $("toggleCloudKey").textContent = show ? "Hide" : "Show";
+  $("toggleCloudKey").setAttribute("aria-pressed", String(show));
+};
+
+$("findCloudModels").onclick = async () => {
+  status("keyStatus", "Asking the service for its models…");
+  try {
+    const models = await listCloudModels({ ...(await getSettings()), ...aiForm() } as Settings);
+    const svc = cloudService(shownService);
+    const ordered = [...svc.models.filter((m) => models.includes(m)), ...models.filter((m) => !svc.models.includes(m))];
+    $("cloudModels").innerHTML = ordered.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("");
+    if (!$("cloudModel").value && ordered[0]) $("cloudModel").value = ordered[0];
+    status("keyStatus", models.length ? `Found ${models.length} models. Click the Model box to pick one.` : "The service didn't list any models.", models.length ? "ok" : "err");
+  } catch (e) {
+    status("keyStatus", friendlyError(e), "err");
+  }
 };
 
 $("findModels").onclick = async () => {
@@ -321,7 +528,9 @@ $("findModels").onclick = async () => {
 };
 
 $("saveKey").onclick = async () => {
-  await saveSettings(aiForm());
+  const form = aiForm();
+  cloudKeys = form.cloudKeys ?? {};
+  await saveSettings(form);
   status("keyStatus", "Saved.", "ok");
 };
 
@@ -410,7 +619,15 @@ $("testKey").onclick = async () => {
     const settings = { ...(await getSettings()), ...aiForm() } as Settings;
     const client = makeModelClient(settings);
     await client.create({ system: "You are a connection test.", messages: [{ role: "user", content: "Reply with the word OK." }], maxTokens: 64, effort: "low" });
-    status("keyStatus", client.local ? `Connected to ${settings.localModel}. Hepi is ready (free, on this computer).` : "Connected. Hepi is ready.", "ok");
+    status(
+      "keyStatus",
+      client.local
+        ? `Connected to ${settings.localModel}. Hepi is ready (free, on this computer).`
+        : settings.provider === "cloud"
+          ? `Connected to ${client.label}. Hepi is ready.`
+          : "Connected. Hepi is ready.",
+      "ok",
+    );
   } catch (e) {
     status("keyStatus", friendlyError(e), "err");
   } finally {
