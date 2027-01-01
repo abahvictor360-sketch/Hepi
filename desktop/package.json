@@ -73,6 +73,10 @@
           "**/*",
           "!**/*.map"
         ]
+      },
+      {
+        "from": "store-ids.json",
+        "to": "store-ids.json"
       }
     ]
   }

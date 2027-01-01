@@ -76,7 +76,7 @@ function assistant(s: AppState) {
   if (s.controlNote) parts.push(`<div class="notice warn" role="note">${esc(s.controlNote)}</div>`);
   if (s.browserOffer && v.status === "idle" && !v.need) {
     parts.push(`<div class="notice offer" role="note" aria-labelledby="offerTitle">
-      <p><strong id="offerTitle">Use Hepi inside ${esc(s.browserOffer)} too</strong><br>It fills in web forms, fixes your writing and listens to audio right in the page. It's included with this app.</p>
+      <p><strong id="offerTitle">Add Hepi to ${esc(s.browserOffer)}?</strong><br>Inside the browser, Hepi reads and sums up pages, researches, fills in forms and fixes your writing. It's included with this app, so there's nothing to download.</p>
       <div class="row"><button class="btn primary" data-act="browserSetup">Set it up</button><button class="btn" data-act="browserDismiss">Not now</button></div>
     </div>`);
   }
@@ -294,8 +294,15 @@ async function settingsAction(act: string) {
             <li>Choose this folder: <code>${esc(r.folder)}</code></li>
             <li>Come back here and press <strong>Check again</strong>.</li>
           </ol>
-          <div class="row"><button class="btn" data-set="showFolder">Show the folder</button><button class="btn" data-set="checkBrowsers">Check again</button></div>`
+          <div class="row"><button class="btn primary" data-set="browserAuto:${esc(act.slice(8))}">Let Hepi do the clicks</button><button class="btn" data-set="showFolder">Show the folder</button><button class="btn" data-set="checkBrowsers">Check again</button></div>
+          <p class="hint">Hepi can do these steps for you while you watch. It uses your mouse and keyboard, and the folder address is already copied.</p>`
         : "";
+    return;
+  }
+  if (act.startsWith("browserAuto:")) {
+    await hepi.autoBrowserSetup(act.slice(12));
+    tab = "assistant";
+    render();
     return;
   }
   switch (act) {

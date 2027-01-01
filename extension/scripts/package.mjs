@@ -18,8 +18,15 @@ function add(dir) {
 }
 add(dist);
 
-const out = path.join(root, "release", `hepi-${manifest.version}.zip`);
-mkdirSync(path.dirname(out), { recursive: true });
-const zip = zipSync(files, { level: 9 });
-writeFileSync(out, zip);
-console.log(`${path.relative(root, out)}: ${Object.keys(files).length} files, ${(zip.length / 1024).toFixed(0)} KB`);
+function write(name, f) {
+  const out = path.join(root, "release", name);
+  mkdirSync(path.dirname(out), { recursive: true });
+  const zip = zipSync(f, { level: 9 });
+  writeFileSync(out, zip);
+  console.log(`${path.relative(root, out)}: ${Object.keys(f).length} files, ${(zip.length / 1024).toFixed(0)} KB`);
+}
+// For "Load unpacked" and the desktop app: keeps the fixed ID from "key".
+write(`hepi-${manifest.version}.zip`, files);
+// For the Chrome Web Store and Edge Add-ons: the stores give the extension their own ID and refuse "key".
+const { key: _key, ...storeManifest } = manifest;
+write(`hepi-${manifest.version}-store.zip`, { ...files, "manifest.json": new TextEncoder().encode(JSON.stringify(storeManifest, null, 2)) });

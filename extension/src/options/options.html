@@ -32,6 +32,7 @@
       <a href="#rules">My rules</a>
       <a href="#speech">Listening</a>
       <a href="#control">Control</a>
+      <a href="#app">Hepi app</a>
       <a href="#log">Activity log</a>
       <a href="#data">Your data</a>
     </nav>
@@ -386,6 +387,19 @@
           <span class="status" id="controlStatus" role="status"></span>
         </div>
         <p class="hint">Some websites don't allow automation in their terms, even when you run it yourself. Use Hepi one task at a time, as your own helper.</p>
+      </section>
+
+      <section id="app" aria-labelledby="app-h">
+        <h2 id="app-h">Hepi app</h2>
+        <p class="lead">Hepi works on its own in your browser. If you also install the Hepi app on this computer, Hepi can hand it jobs outside the browser: open other apps, find files, change settings. You approve each one.</p>
+        <div class="notice-box" id="appStatusBox">
+          <p id="appStatus" role="status">Checking for the Hepi app…</p>
+        </div>
+        <div class="row">
+          <button type="button" class="btn" id="checkApp">Check again</button>
+          <button type="button" class="btn" id="appSetup" hidden>Use my profile and Claude key from the app</button>
+        </div>
+        <p class="status" id="appSetupStatus" role="status"></p>
       </section>
 
       <section id="log" aria-labelledby="log-h">

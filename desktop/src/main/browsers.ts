@@ -17,11 +17,45 @@ const run = promisify(execFile);
 
 export type BrowserId = "chrome" | "edge" | "brave" | "chromium";
 
-/** Store IDs, filled in once the extension is published. Environment variables override them for testing. */
+/**
+ * Store IDs, filled in once the extension is published: put them in store-ids.json (shipped next to
+ * the app) and rebuild. Environment variables override them for testing.
+ */
 export const STORE_IDS: Record<"chrome" | "edge", string> = {
   chrome: process.env.HEPI_CHROME_EXTENSION_ID ?? "",
   edge: process.env.HEPI_EDGE_EXTENSION_ID ?? "",
 };
+
+const VALID_ID = /^[a-p]{32}$/;
+
+export function configureStoreIds(file: string): void {
+  try {
+    const ids = JSON.parse(readFileSync(file, "utf8")) as Partial<Record<"chrome" | "edge", string>>;
+    if (!STORE_IDS.chrome && VALID_ID.test(ids.chrome ?? "")) STORE_IDS.chrome = ids.chrome!;
+    if (!STORE_IDS.edge && VALID_ID.test(ids.edge ?? "")) STORE_IDS.edge = ids.edge!;
+  } catch {
+    /* no file: not published yet */
+  }
+}
+
+/** Which of these browsers are running now (from the process list). */
+export async function runningBrowsers(list: BrowserInfo[], platform: NodeJS.Platform = process.platform): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!list.length) return out;
+  let names: string[];
+  if (platform === "win32") {
+    const { stdout } = await run("tasklist", ["/fo", "csv", "/nh"], { windowsHide: true, maxBuffer: 8_000_000 });
+    names = stdout.split(/\r?\n/).map((l) => l.split('","')[0].replace(/^"/, "").toLowerCase());
+  } else {
+    const { stdout } = await run("ps", ["-A", "-o", "comm="], { maxBuffer: 8_000_000 });
+    names = stdout.split("\n").map((l) => l.trim().toLowerCase());
+  }
+  for (const b of list) {
+    const exe = path.basename(b.exe).toLowerCase();
+    if (names.some((n) => n === exe || n.endsWith(`/${exe}`) || path.basename(n) === exe)) out.add(b.id);
+  }
+  return out;
+}
 
 const CHROME_UPDATE_URL = "https://clients2.google.com/service/update2/crx";
 const EDGE_UPDATE_URL = "https://edge.microsoft.com/extensionwebstorebase/v1/crx";

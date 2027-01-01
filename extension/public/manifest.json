@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hepi",
   "version": "0.1.0",
-  "description": "Your AI assistant on top of any page. Does tasks, fills in forms, listens to audio and fixes your writing, and asks before anything important. Works with Claude or a free local model.",
+  "description": "Your AI assistant on top of any page. Reads and sums up pages, researches topics, fills in forms, fixes your writing and listens to audio, and asks before anything important. Works on its own or with the Hepi desktop app.",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/16.png",
@@ -41,7 +41,8 @@
     "unlimitedStorage",
     "offscreen",
     "contextMenus",
-    "declarativeNetRequestWithHostAccess"
+    "declarativeNetRequestWithHostAccess",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://api.anthropic.com/*",
@@ -57,5 +58,6 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
-  }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvywm6uW4XuPftYh7leuKk9lL6HmH8tsi28DlozOICDTqJe+Xfqll1P9qyWJDhLdb5dd1r1TFGwKE9Pn7xTkKagouXR3heh8zb2tI+ccaPkRs4QDHtOpw7VTnjf/atsEsVmgarE2UFpD5iQMwZb0vqoRQthpHyKjaivctHcMmlLMczMOBp0ABOR+F3jV2QZk+DLf+KkZKaFWCEWhJcLDN4PbK+uz/fe87Iyx/+pOK5Ug1LfMTuom8HpWid4j4W1d0TUQRQahMjXIhF6G9LAtL13qXhfxTvIJhHaVFEQCcQZmfUZjdeXlE4zIz88XUxw+H28M51K1NSkTMuLIsjyV3oQIDAQAB"
 }

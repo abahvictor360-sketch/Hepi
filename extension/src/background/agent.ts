@@ -1,3 +1,4 @@
+import { appStatus, runOnComputer, wakeApp } from "./app-link";
 import { searchEngineFor, formatPage, formatResults, limitsFor, readInBackground, type ResearchLimits } from "./research";
 // The agent loop: observe the page, let Claude decide, check safety, act, verify, repeat.
 import Anthropic from "@anthropic-ai/sdk";
@@ -61,6 +62,7 @@ export class Task {
     return this.view.status === "running" || this.view.status === "waiting";
   }
 
+  private appOffered = false;
   private research: { limits: ResearchLimits; searches: number; pages: number } = { limits: limitsFor(false), searches: 0, pages: 0 };
 
   // ---------- Controls from the panel ----------
@@ -95,6 +97,10 @@ export class Task {
     try {
       const client = makeModelClient(settings);
       this.research = { limits: limitsFor(client.local), searches: 0, pages: 0 };
+      // Offer the desktop app's help only when it's there.
+      const app = await appStatus().catch(() => ({ running: false }));
+      this.appOffered = app.running;
+      const tools = app.running ? TOOLS : TOOLS.filter((t) => t.name !== "do_on_computer");
       const [profile, answers, documents, notes] = await Promise.all([getProfile(), getSavedAnswers(), getDocuments(), getSiteNotes()]);
 
       await this.log("task", `Started: ${this.view.goal}`);
@@ -120,7 +126,7 @@ export class Task {
         this.update({ thinking: turn === 0 ? "Reading the page…" : "Deciding the next step…", status: "running" });
         const response = await client.create({
           system: SYSTEM_PROMPT,
-          tools: TOOLS,
+          tools,
           messages: this.messages,
           maxTokens: 16000,
           effort: "medium",
@@ -547,6 +553,33 @@ export class Task {
           this.setStep(step, "failed", (e as Error).message);
           return { result: err(use, `Couldn't read that page: ${(e as Error).message}`) };
         }
+      }
+
+      case "do_on_computer": {
+        const goal = String(input.task ?? "").trim().slice(0, 2000);
+        if (!this.appOffered) return { result: err(use, "The Hepi desktop app isn't available. Do what you can in the browser.") };
+        if (!goal) return { result: err(use, "Describe the task.") };
+        const step = this.addStep("Use the Hepi app on your computer", goal);
+        this.setStep(step, "waiting", "Waiting for your approval");
+        const answer = await this.need({
+          kind: "approval",
+          title: "Let the Hepi app do this on your computer?",
+          detail: `${goal}\n\nThe Hepi app will take over the mouse and keyboard and show you what it does. It asks again before anything important.`,
+        });
+        if (!answer.approved) {
+          this.setStep(step, "skipped", "You declined");
+          return { result: err(use, "The user declined. Don't try again; do what you can in the browser or finish.") };
+        }
+        const s = await wakeApp();
+        if (!s.running) {
+          this.setStep(step, "failed", "The Hepi app isn't running");
+          return { result: err(use, "The Hepi desktop app isn't running, so this can't be done on the computer.") };
+        }
+        this.setStep(step, "working", "The Hepi app is working…");
+        const r = await runOnComputer(goal, this.abort.signal, (t) => this.setStep(step, "working", t.slice(0, 140)));
+        this.setStep(step, r.ok ? "done" : "failed", r.text.slice(0, 200));
+        await this.log("action", `Desktop app: ${r.text}`);
+        return { result: r.ok ? ok(use, `The Hepi app finished: ${r.text}`) : err(use, `The Hepi app couldn't finish: ${r.text}`), acted: true };
       }
 
       case "finish":

@@ -1,6 +1,7 @@
 // End-to-end test for Hepi Desktop on Linux. Needs an X display (run through xvfb-run; see `npm run e2e`)
 // and xdotool. A real Chromium window shows a target page; Hepi Desktop runs in Electron next to it and
 // uses the real mouse and keyboard (xdotool), driven by a scripted fake Claude API.
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -41,7 +42,7 @@ writeFileSync(path.join(userData, "hepi.json"), JSON.stringify({
 const fakeBrowserData = mkdtempSync(path.join(tmpdir(), "hepi-fake-browser-"));
 mkdirSync(path.join(fakeBrowserData, "Default"));
 const fakeBrowser = path.join(fakeBrowserData, "browser.sh");
-writeFileSync(fakeBrowser, `#!/bin/sh\necho "$@" >> "${fakeBrowserData}/opened.txt"\n`, { mode: 0o755 });
+writeFileSync(fakeBrowser, `#!/bin/sh\necho "$@" >> "${fakeBrowserData}/opened.txt"\nif [ "$1" = "--stay" ]; then sleep 60; fi\n`, { mode: 0o755 });
 
 const browser = await chromium.launch({ headless: false, args: ["--window-position=0,0", "--window-size=1280,800", "--kiosk", "--no-first-run"] });
 const page = await browser.newPage({ viewport: null });
@@ -56,13 +57,32 @@ try {
   const bubble = win.locator("#bubble");
   await bubble.waitFor();
   step("Hepi bubble shown");
-  await bubble.click();
-  await win.locator(".panel").waitFor();
+  // Opening a browser without Hepi makes Hepi pop up with the offer.
+  const running = spawn(fakeBrowser, ["--stay"], { stdio: "ignore" });
+  await win.locator(".panel").waitFor({ timeout: 15000 });
+  running.kill();
+  step("a browser opened without Hepi, so Hepi popped up by itself");
   const bounds = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
   assert.ok(bounds.width >= 380 && bounds.height >= 600, `panel window is ${bounds.width}x${bounds.height}`);
-  await win.locator(".notice.offer", { hasText: /Use Hepi inside (Google Chrome|Chromium) too/ }).waitFor();
+  await win.locator(".notice.offer", { hasText: /Add Hepi to (Google Chrome|Chromium)\?/ }).waitFor();
   await win.screenshot({ path: `${shots}/1-idle.png` });
   step("panel opens, and offers to set up Hepi in the browser it found");
+
+  // The browser extension connects through the real relay: the app answers and stops offering it.
+  {
+    const link = path.join(userData, "browser-link");
+    const relay = spawn(process.execPath, [path.join(link, "native-host.cjs"), path.join(link, "link.sock"), path.join(link, "secret"), ""]);
+    const body = Buffer.from(JSON.stringify({ type: "hello", version: "0.1.0" }));
+    const head = Buffer.alloc(4);
+    head.writeUInt32LE(body.length, 0);
+    relay.stdin.write(Buffer.concat([head, body]));
+    const reply = await new Promise((resolve) => relay.stdout.once("data", (d) => resolve(JSON.parse(d.subarray(4).toString()))));
+    assert.equal(reply.type, "hello");
+    assert.equal(reply.app, true);
+    await win.locator(".notice.offer").waitFor({ state: "detached", timeout: 5000 });
+    relay.kill();
+    step("the browser extension linked through the relay; the app answered and stopped offering setup");
+  }
 
   // 1) A question about the screen: a text answer, no actions.
   await win.locator("button", { hasText: "What's on my screen?" }).click();
@@ -154,7 +174,9 @@ try {
   assert.ok(existsSync(path.join(folder, "manifest.json")), "extension copied for Load unpacked");
   await win.locator(".steps-help code", { hasText: folder }).waitFor();
   for (let i = 0; i < 20 && !existsSync(path.join(fakeBrowserData, "opened.txt")); i++) await new Promise((r) => setTimeout(r, 100));
-  assert.equal(readFileSync(path.join(fakeBrowserData, "opened.txt"), "utf8").trim(), "chrome://extensions/", "browser opened on its extensions page");
+  for (let i = 0; i < 20 && !readFileSync(path.join(fakeBrowserData, "opened.txt"), "utf8").includes("chrome://"); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(readFileSync(path.join(fakeBrowserData, "opened.txt"), "utf8").trim().split("\n").at(-1), "chrome://extensions/", "browser opened on its extensions page");
+  await win.getByRole("button", { name: "Let Hepi do the clicks" }).waitFor();
   await win.screenshot({ path: `${shots}/6-browser-setup.png` });
   assert.deepEqual(await axe(), [], "axe violations in browser setup");
   // The person loads it; the browser records the folder in its preferences.

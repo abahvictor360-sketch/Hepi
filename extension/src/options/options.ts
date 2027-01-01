@@ -21,6 +21,7 @@ import {
 import { MAX_DOC_BYTES, base64ToBytes, docxText, formatOf, newDocId, sizeLabel } from "../shared/docs";
 import { DOCUMENT_KINDS, SPEECH_MODELS } from "../shared/types";
 import { isReady, listCloudModels, listLocalModels, makeModelClient, pullOllamaModel } from "../background/providers";
+import { appStatus, setupFromApp, wakeApp } from "../background/app-link";
 import { Steps } from "./steps";
 import { CLOUD_SERVICES, OFFLINE_MODELS, cloudService, guessService, modelFor, shortName } from "../shared/catalog";
 import { pdfTextLocally } from "./pdf";
@@ -824,3 +825,37 @@ void getSettings().then((s) => {
   if (!s.onboarded && !isReady(s) && !location.hash) steps.startTour();
   else steps.open();
 });
+
+// ---------- Hepi app (desktop) ----------
+
+async function checkApp(wake = false) {
+  const box = $("appStatus");
+  box.textContent = "Checking for the Hepi app…";
+  const s = wake ? await wakeApp() : await appStatus();
+  $("appSetup").hidden = !s.running;
+  box.textContent = s.running
+    ? `Connected to the Hepi app${s.version ? ` (version ${s.version})` : ""}. Hepi can ask it to do things on your computer.`
+    : s.installed
+      ? "The Hepi app is installed but not running. Start it, or press Check again and Hepi will open it."
+      : "The Hepi app isn't installed. That's fine: Hepi works on its own in the browser. Install the app if you want help with the rest of your computer too.";
+}
+$("checkApp").onclick = () => void checkApp(true);
+$("appSetup").onclick = async () => {
+  const st = $("appSetupStatus");
+  st.textContent = "The Hepi app is asking you to confirm. Check its window.";
+  const r = await setupFromApp();
+  if (!r.ok) {
+    st.textContent = r.message ?? "Nothing was shared.";
+    return;
+  }
+  if (r.profile) {
+    const current = await getProfile();
+    const merged = { ...current };
+    for (const [k, v] of Object.entries(r.profile)) if (typeof v === "string" && v.trim() && k in current) (merged as Record<string, unknown>)[k] = v;
+    await saveProfile(merged);
+  }
+  if (r.claudeKey) await saveSettings({ apiKey: r.claudeKey, provider: "claude" });
+  st.textContent = `Done: ${[r.profile ? "profile" : "", r.claudeKey ? "Claude key" : ""].filter(Boolean).join(" and ") || "nothing new"} copied from the app. Reloading…`;
+  setTimeout(() => location.reload(), 1200);
+};
+void checkApp();

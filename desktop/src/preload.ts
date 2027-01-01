@@ -15,6 +15,7 @@ const api = {
   deleteAll: () => ipcRenderer.invoke("hepi:deleteAll"),
   browsers: (): Promise<BrowserEntry[]> => ipcRenderer.invoke("hepi:browsers"),
   setUpBrowser: (id: string): Promise<BrowserSetupResult> => ipcRenderer.invoke("hepi:setUpBrowser", id),
+  autoBrowserSetup: (id: string): Promise<void> => ipcRenderer.invoke("hepi:autoBrowserSetup", id),
   showExtensionFolder: (): Promise<string> => ipcRenderer.invoke("hepi:showExtensionFolder"),
   dismissBrowserOffer: (): Promise<void> => ipcRenderer.invoke("hepi:dismissBrowserOffer"),
 };

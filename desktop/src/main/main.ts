@@ -11,7 +11,9 @@ import { ScreenGuide } from "./guide";
 import { makeInput } from "./input";
 import { type Shot, capture, difference, fingerprint, zoom } from "./screen";
 import { type Settings, Store } from "./store";
-import { detectBrowsers, offerInBrowser, openExtensionsPage, prepareFolder, statusOf, type BrowserInfo } from "./browsers";
+import { configureStoreIds, detectBrowsers, offerInBrowser, openExtensionsPage, prepareFolder, runningBrowsers, STORE_IDS, statusOf, type BrowserInfo } from "./browsers";
+import { installHost, startLinkServer } from "./link";
+import type { FromApp, ToApp } from "../shared/app-link";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 if (process.env.HEPI_USER_DATA) app.setPath("userData", process.env.HEPI_USER_DATA);
@@ -57,7 +59,98 @@ let browserOffer = "";
 function refreshBrowsers() {
   browsers = detectBrowsers();
   const missing = browsers.find((b) => !statusOf(b, extensionFolder()).added);
-  browserOffer = store.settings.browserSetupDismissed || !missing || browsers.some((b) => statusOf(b, extensionFolder()).added) ? "" : missing.name;
+  const linked = (link?.clients() ?? 0) > 0; // the extension is talking to us, so it's in a browser
+  browserOffer = linked || store.settings.browserSetupDismissed || !missing || browsers.some((b) => statusOf(b, extensionFolder()).added) ? "" : missing.name;
+}
+
+/**
+ * When a browser opens and Hepi isn't in it yet, Hepi pops up with the offer (once per browser per
+ * run, and never after "Not now"). Checks which browsers are running every few seconds.
+ */
+let wasRunning = new Set<string>();
+const poppedFor = new Set<string>();
+async function watchBrowsers() {
+  if (store.settings.browserSetupDismissed) return;
+  const now = await runningBrowsers(browsers).catch(() => new Set<string>());
+  for (const id of now) {
+    if (wasRunning.has(id) || poppedFor.has(id)) continue;
+    const b = browsers.find((x) => x.id === id);
+    if (!b || statusOf(b, extensionFolder()).added || (link?.clients() ?? 0) > 0) continue;
+    poppedFor.add(id);
+    browserOffer = b.name;
+    setOpen(true);
+    win?.show();
+    win?.moveTop();
+    push();
+  }
+  wasRunning = now;
+}
+
+// ---------- Link with Hepi in the browser ----------
+
+let link: ReturnType<typeof startLinkServer> | null = null;
+let linkTaskId = "";
+
+async function startLink() {
+  try {
+    const { secret, paths } = await installHost({
+      userData: app.getPath("userData"),
+      exe: process.execPath,
+      appExe: app.isPackaged ? process.execPath : "",
+      storeIds: [STORE_IDS.chrome, STORE_IDS.edge],
+    });
+    link = startLinkServer(paths.socket, secret, app.getVersion(), onLinkMessage);
+  } catch (e) {
+    store.log("error", `Couldn't set up the link with the browser: ${(e as Error).message}`);
+  }
+}
+
+function onLinkMessage(msg: ToApp, reply: (m: FromApp) => void) {
+  if (browserOffer) {
+    browserOffer = ""; // the extension is installed: no need to offer it
+    push();
+  }
+  switch (msg.type) {
+    case "deviceTask": {
+      if (task?.running) return reply({ type: "taskUpdate", id: msg.id, status: "error", text: "The Hepi app is busy with another task." });
+      linkTaskId = msg.id;
+      startTask(String(msg.goal).slice(0, 2000));
+      setOpen(true);
+      return;
+    }
+    case "stopTask":
+      if (msg.id === linkTaskId) task?.stop();
+      return;
+    case "getSetup":
+      void shareSetup(reply);
+      return;
+  }
+}
+
+async function shareSetup(reply: (m: FromApp) => void) {
+  setOpen(true);
+  const r = await dialog.showMessageBox(win!, {
+    type: "question",
+    buttons: ["Share", "Don't share"],
+    defaultId: 0,
+    cancelId: 1,
+    message: "Share your profile and Claude key with Hepi in your browser?",
+    detail: "They stay on this computer: the app hands them to Hepi's browser extension so you don't have to type them again.",
+  });
+  if (r.response !== 0) return reply({ type: "setup", ok: false, message: "You chose not to share." });
+  const p = store.profile as unknown as Record<string, unknown>;
+  const profile: Record<string, string> = {};
+  for (const [k, v] of Object.entries(p)) if (typeof v === "string") profile[k] = v;
+  reply({ type: "setup", ok: true, profile, claudeKey: store.settings.apiKey || undefined });
+}
+
+/** Sends the app's task progress to the extension that asked for it. */
+function reportToBrowser(v: TaskView) {
+  if (!linkTaskId || !link) return;
+  const status = v.status === "idle" ? "running" : v.status;
+  const text = status === "done" ? v.summary || "Done." : status === "error" ? v.error || "Something went wrong." : status === "stopped" ? "Stopped." : v.thinking || v.steps.at(-1)?.title || "Working…";
+  link.broadcast({ type: "taskUpdate", id: linkTaskId, status, text });
+  if (!["running", "waiting"].includes(status)) linkTaskId = "";
 }
 
 async function setUpBrowser(id: string): Promise<BrowserSetupResult> {
@@ -181,6 +274,7 @@ function startTask(goal: string) {
     shotUrl: (s) => `data:image/jpeg;base64,${s.data}`,
     onChange: (v) => {
       view = v;
+      reportToBrowser(v);
       if (v.need && !open) setOpen(true); // Hepi needs you: show the panel
       push();
       if (!["running", "waiting"].includes(v.status)) void guide.tick(true);
@@ -272,6 +366,18 @@ function registerIpc() {
     return browsers.map((b) => statusOf(b, extensionFolder()));
   });
   ipcMain.handle("hepi:setUpBrowser", (_e, id: string) => setUpBrowser(String(id)));
+  ipcMain.handle("hepi:autoBrowserSetup", (_e, id: string) => {
+    const b = browsers.find((x) => x.id === String(id));
+    if (!b || task?.running) return;
+    const folder = extensionFolder();
+    clipboard.writeText(folder);
+    // Hepi does the "Load unpacked" steps with the person watching; the same safety rules apply.
+    startTask(
+      `Add the Hepi extension to ${b.name}. Its extensions page (${b.extensionsPage}) should be open; if not, bring ${b.name} to the front and open it. ` +
+        `Turn on "Developer mode" (a switch, usually top right), press "Load unpacked", and in the folder picker paste this folder address (it's on the clipboard), then choose Select Folder: ${folder} . ` +
+        `Finish when Hepi shows in the list of extensions. Don't change any other browser setting.`,
+    );
+  });
   ipcMain.handle("hepi:showExtensionFolder", () => {
     if (existsSync(extensionFolder())) shell.showItemInFolder(path.join(extensionFolder(), "manifest.json"));
     clipboard.writeText(extensionFolder());
@@ -296,13 +402,17 @@ function registerIpc() {
 app.on("second-instance", () => setOpen(true));
 app.on("window-all-closed", () => app.quit());
 app.on("will-quit", () => {
+  link?.close();
   globalShortcut.unregisterAll();
   input.close();
 });
 
 void app.whenReady().then(async () => {
   store = new Store();
+  configureStoreIds(app.isPackaged ? path.join(process.resourcesPath, "store-ids.json") : path.join(here, "..", "store-ids.json"));
   refreshBrowsers();
+  await startLink();
+  setInterval(() => void watchBrowsers(), 4000);
   guide = new ScreenGuide({
     settings: () => store.settings,
     client: makeClient,
