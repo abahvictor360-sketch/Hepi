@@ -33,6 +33,7 @@ export interface Settings {
   apiBaseUrl: string; // blank = default Anthropic API. Used for local testing.
   guideIntervalSec: number; // minimum seconds between Guide me updates
   // Which AI does the thinking: Claude with the user's key, or a model running on this computer.
+  onboarded: boolean; // finished or skipped the guided setup
   provider: "claude" | "local" | "cloud";
   cloudService: string; // id from CLOUD_SERVICES
   cloudKeys: Record<string, string>; // one key per service, kept when switching
@@ -87,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   disabledSites: [],
   apiBaseUrl: "",
   guideIntervalSec: 30,
+  onboarded: false,
   provider: "claude",
   cloudService: "openai",
   cloudKeys: {},

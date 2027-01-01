@@ -216,6 +216,7 @@ try {
   await opts.locator("#testKey").click();
   await opts.locator("#keyStatus", { hasText: "Connected to qwen3:8b" }).waitFor({ timeout: 10000 });
   assert.equal(await opts.locator("#userRules").inputValue(), "Always write in British English.");
+  await opts.locator('nav a[href="#rules"]').click();
   await opts.locator("#siteRuleList", { hasText: siteHost }).waitFor();
   await opts.locator("#rules").screenshot({ path: `${shots}/local-rules.png` });
   await opts.close();

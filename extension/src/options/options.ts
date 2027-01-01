@@ -20,7 +20,8 @@ import {
 } from "../shared/storage";
 import { MAX_DOC_BYTES, base64ToBytes, docxText, formatOf, newDocId, sizeLabel } from "../shared/docs";
 import { DOCUMENT_KINDS, SPEECH_MODELS } from "../shared/types";
-import { listCloudModels, listLocalModels, makeModelClient, pullOllamaModel } from "../background/providers";
+import { isReady, listCloudModels, listLocalModels, makeModelClient, pullOllamaModel } from "../background/providers";
+import { Steps } from "./steps";
 import { CLOUD_SERVICES, OFFLINE_MODELS, cloudService, guessService, modelFor, shortName } from "../shared/catalog";
 import { pdfTextLocally } from "./pdf";
 import type { ControlMode, DocumentKind, Profile, Settings, StoredDocument } from "../shared/types";
@@ -799,15 +800,15 @@ chrome.storage.onChanged.addListener((c) => {
   if (c.settings?.newValue) applyTheme((c.settings.newValue as Settings).theme ?? "system");
 });
 
-// Mark the section being read in the side menu.
-const navLinks = new Map(Array.from(document.querySelectorAll<HTMLAnchorElement>("nav a")).map((a) => [a.hash.slice(1), a]));
-const seen = new IntersectionObserver(
-  (entries) => {
-    for (const e of entries) {
-      if (!e.isIntersecting) continue;
-      navLinks.forEach((a, id) => (id === e.target.id ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")));
-    }
+// ---------- One section at a time, and the guided setup for new users ----------
+
+const steps = new Steps({
+  onTourEnd: async () => {
+    await saveSettings({ onboarded: true });
   },
-  { rootMargin: "-100px 0px -60% 0px" },
-);
-document.querySelectorAll("main section").forEach((s) => seen.observe(s));
+});
+void getSettings().then((s) => {
+  // New here and no AI set up yet: walk through setup step by step.
+  if (!s.onboarded && !isReady(s) && !location.hash) steps.startTour();
+  else steps.open();
+});

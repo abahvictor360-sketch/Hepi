@@ -79,7 +79,7 @@ try {
   const optionsUrl = `chrome-extension://${new URL(sw.url()).host}/options.html`;
   {
     const opts = await context.newPage();
-    await opts.goto(optionsUrl);
+    await opts.goto(`${optionsUrl}#documents`);
     await opts.locator("#docKind").selectOption("cv");
     await opts.locator("#docFile").setInputFiles(path.join(fixtures, "cv.txt"));
     await opts.locator("#docStatus", { hasText: "Added cv.txt" }).waitFor();
@@ -236,9 +236,10 @@ try {
 
   // Settings page renders and passes axe too.
   const opts = await context.newPage();
-  await opts.goto(optionsUrl);
+  await opts.goto(`${optionsUrl}#profile`);
   await opts.locator("#fullName").waitFor();
   assert.equal(await opts.locator("#fullName").inputValue(), "Ada Obi");
+  await opts.locator('nav a[href="#notes"]').click();
   await opts.locator("#noteList li", { hasText: "searchable dropdown" }).waitFor();
   await opts.addScriptTag({ path: axePath });
   const optViolations = await opts.evaluate(async () => {

@@ -7,7 +7,7 @@
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc",
     "test": "vitest run",
-    "e2e": "node tests/e2e/run.mjs",
+    "e2e": "node tests/e2e/run.mjs && node tests/e2e/local.mjs && node tests/e2e/onboarding.mjs",
     "icons": "node scripts/icons.mjs",
     "package": "npm run build && node scripts/package.mjs"
   },

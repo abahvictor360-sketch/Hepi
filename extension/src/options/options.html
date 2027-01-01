@@ -14,7 +14,13 @@
       <h1>Hepi settings</h1>
       <p class="muted">Everything here is stored only in this browser.</p>
     </div>
+    <button type="button" class="btn" id="startTour">Setup guide</button>
   </header>
+  <div class="progress" id="tourProgress" hidden>
+    <div class="progress-text"><span id="tourStep">Step 1 of 7</span><button type="button" class="btn link" id="skipTour">Skip setup</button></div>
+    <div class="progress-bar" role="progressbar" aria-labelledby="tourStep" aria-valuemin="1" aria-valuemax="7" aria-valuenow="1"><span id="tourBar"></span></div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <div class="layout">
     <nav aria-label="Settings sections">
@@ -31,6 +37,18 @@
     </nav>
 
     <main id="main">
+      <section id="welcome" class="tour-only hero" aria-labelledby="welcome-h">
+        <img class="hero-logo" src="icons/mark.svg" alt="" width="72" height="72" />
+        <h2 id="welcome-h">Hi, I'm Hepi</h2>
+        <p class="lead">I sit on top of any web page and help you get things done, while you stay in control.</p>
+        <ul class="perks">
+          <li><strong>Fill forms for you</strong><span>Job applications and other long, multi-page forms, using your CV.</span></li>
+          <li><strong>Explain and guide</strong><span>Tell you what a page is and what to do next.</span></li>
+          <li><strong>Listen and fix</strong><span>Type out audio, and correct mistakes in your writing.</span></li>
+        </ul>
+        <p class="muted">Setup takes about two minutes. You can change everything later.</p>
+      </section>
+
       <section id="start" aria-labelledby="start-h">
         <h2 id="start-h">Getting started</h2>
         <p class="muted">Hepi needs an AI to read pages and decide what to do. Use Claude with your own API key (best results), a free model that runs on your own computer (no key, works offline), or another AI service you already pay for.</p>
@@ -361,6 +379,18 @@
         <p class="muted">Everything Hepi saw and did, newest first (last 500 entries).</p>
         <div class="row"><button type="button" class="btn" id="refreshLog">Refresh</button><button type="button" class="btn" id="clearLog">Clear log</button></div>
         <ol id="logList" class="log" reversed tabindex="0" aria-label="Activity log entries"></ol>
+      </section>
+
+      <section id="done" class="tour-only hero" aria-labelledby="done-h">
+        <div class="hero-check" aria-hidden="true">✓</div>
+        <h2 id="done-h">You're all set</h2>
+        <p class="lead">Here's how to use Hepi on any page:</p>
+        <ol class="howto">
+          <li>Click the round <strong>H</strong> button in the corner of a page, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>.</li>
+          <li>Choose <strong>Fill this form</strong>, <strong>Fix my writing</strong>, or type what you want.</li>
+          <li>Hepi asks before anything important. Press <strong>Stop</strong> or <kbd>Esc</kbd> any time.</li>
+        </ol>
+        <p class="muted">Come back to these settings from the Hepi panel's gear button.</p>
       </section>
 
       <section id="data" aria-labelledby="data-h">
