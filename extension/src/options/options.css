@@ -296,3 +296,8 @@ body.touring .tour-only:not([hidden]) { display: block; }
   .progress-bar span { background: Highlight; }
   nav a[aria-current="page"] { outline: 2px solid Highlight; }
 }
+
+/* Microphone permission page */
+.mic-page { display: grid; place-items: center; min-height: 100vh; padding: 24px; }
+.mic-card { max-width: 440px; padding: 28px; border-radius: 22px; background: var(--surface, #fff); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.12); }
+.mic-card h1 { margin: 0 0 8px; font-size: 22px; }

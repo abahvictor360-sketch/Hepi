@@ -1,6 +1,7 @@
 // The Hepi overlay: a draggable bubble, the floating panel and the on-page focus ring.
-import type { ControlMode, FilledField, GuideView, NeedsYou, StepItem, TaskView, TextEdit, ToBackground } from "../shared/types";
+import type { ControlMode, FilledField, GuideView, NeedsYou, StepItem, TaskView, TextEdit, ToBackground , MicState } from "../shared/types";
 import { GUIDE_OFF, IDLE_VIEW } from "../shared/types";
+import { renderMarkdown, plainText } from "./markdown";
 import { ICONS, MARK } from "./icons";
 import { PANEL_CSS } from "./panel.css";
 import { HEPI_HOST_ID } from "./snapshot";
@@ -23,6 +24,10 @@ export class Panel {
   private body!: HTMLDivElement;
   private composer!: HTMLInputElement;
   private sendBtn!: HTMLButtonElement;
+  private micBtn!: HTMLButtonElement;
+  private micNote!: HTMLElement;
+  private micState: MicState = "idle";
+  private micTimer: ReturnType<typeof setInterval> | undefined;
   private footer!: HTMLDivElement;
   private modeGroup!: HTMLFieldSetElement;
   private statusChip!: HTMLSpanElement;
@@ -87,8 +92,10 @@ export class Panel {
         <form class="composer">
           <label class="sr-only" for="hepi-input">Message Hepi</label>
           <input class="input" id="hepi-input" autocomplete="off" spellcheck="true" placeholder="Tell Hepi what to do…" />
-          <button class="btn primary" type="submit" aria-label="Send">${ICONS.send}</button>
+          <button class="btn mic" type="button" data-act="mic" aria-pressed="false" aria-label="Talk: type by voice" title="Talk (type by voice)">${ICONS.mic}</button>
+          <button class="btn primary send" type="submit" aria-label="Send">${ICONS.send}</button>
         </form>
+        <p class="mic-note" role="status" hidden></p>
         <div class="footer">
           <fieldset class="segmented" title="How much Hepi may do on its own">
             <legend>Control mode</legend>
@@ -111,7 +118,9 @@ export class Panel {
     this.body = $(".body");
     this.bubble = $(".bubble");
     this.composer = $("#hepi-input");
-    this.sendBtn = $(".composer button");
+    this.sendBtn = $(".composer .send");
+    this.micBtn = $(".composer .mic");
+    this.micNote = $(".mic-note");
     this.footer = $(".footer");
     this.modeGroup = $("fieldset.segmented");
     this.statusChip = $(".status-chip");
@@ -202,6 +211,7 @@ export class Panel {
     if (newAnswer && keepAnswer) newAnswer.value = keepAnswer;
 
     this.composer.disabled = busy || !hasApiKey;
+    this.micBtn.disabled = busy || !hasApiKey || this.micState === "starting" || this.micState === "transcribing";
     // While Hepi works, the send button becomes Stop (Esc works too).
     this.sendBtn.disabled = !hasApiKey;
     this.sendBtn.type = busy ? "button" : "submit";
@@ -286,12 +296,14 @@ export class Panel {
   }
 
   private idleBlock(guideOn = false) {
-    return `${guideOn ? "" : `<p class="intro">I can fill in forms, fix your writing, listen to audio and do tasks on this page. I'll ask before anything important.</p>`}
+    return `${guideOn ? "" : `<p class="intro">I can read and sum up pages, research a topic, fill in forms, fix your writing and listen to audio. Type or press the mic to talk. I'll ask before anything important.</p>`}
       <div class="chips">
         <button class="btn primary" data-goal="Fill in this form for me using my profile, page by page. Show me everything for review before it is submitted.">${ICONS.form}Fill this form</button>
         <button class="btn" data-goal="Find the text box I was writing in (or the main one on this page) and proofread it. Fix spelling, grammar and punctuation with correct_text, keeping my meaning and tone.">${ICONS.pen}Fix my writing</button>
         <button class="btn" data-goal="Find the audio or video on this page, listen to it and show me a transcript. Then ask me whether to type it somewhere.">${ICONS.ear}Transcribe audio</button>
         <button class="btn" data-goal="What is on this page? Give me a short summary of what I can do here.">${ICONS.eye}What's on this page?</button>
+        <button class="btn" data-goal="Read this whole page and give me a detailed, well-organised summary: the gist first, then the important points, then what it means for me.">${ICONS.doc}Summarise page</button>
+        <button class="btn" data-act="research">${ICONS.search}Research a topic</button>
       </div>`;
   }
 
@@ -386,10 +398,50 @@ export class Panel {
       .join("")}</ol>`;
   }
 
+  /** Dictation state from the background: listening, turning speech into text, or done. */
+  micUpdate(state: MicState, text?: string, note?: string, maxSeconds = 120) {
+    this.micState = state;
+    clearInterval(this.micTimer);
+    const listening = state === "listening";
+    this.micBtn.classList.toggle("on", listening);
+    this.micBtn.setAttribute("aria-pressed", String(listening));
+    this.micBtn.setAttribute("aria-label", listening ? "Stop talking and add the text" : "Talk: type by voice");
+    this.micBtn.innerHTML = listening ? ICONS.stop : ICONS.mic;
+    this.micBtn.disabled = state === "starting" || state === "transcribing" || this.composer.disabled;
+    const show = (t: string) => {
+      this.micNote.hidden = !t;
+      this.micNote.textContent = t;
+    };
+    if (listening) {
+      const started = Date.now();
+      const tick = () => {
+        const s = Math.floor((Date.now() - started) / 1000);
+        const left = maxSeconds - s;
+        show(`Listening… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${left <= 15 ? ` (stops in ${left}s)` : ""}. Press the button again when you're done.`);
+      };
+      tick();
+      this.micTimer = setInterval(tick, 1000);
+      this.toggle(true);
+    } else if (state === "starting") show("Starting the microphone…");
+    else show(note ?? "");
+    if (text) {
+      const cur = this.composer.value.trim();
+      this.composer.value = cur ? `${cur} ${text}` : text;
+      this.composer.focus();
+      this.composer.setSelectionRange(this.composer.value.length, this.composer.value.length);
+    }
+  }
+
   private chatBlock() {
     return `<div class="chat" role="log" aria-label="Conversation">${this.view.chat
       .slice(-6)
-      .map((c) => `<div class="msg ${c.from}">${esc(c.text)}</div>`)
+      .map((c, i, all) =>
+        c.from === "hepi"
+          ? `<div class="msg hepi md">${renderMarkdown(c.text)}${
+              c.text.length > 400 ? `<button class="btn copy" data-act="copy" data-i="${this.view.chat.length - all.length + i}">Copy</button>` : ""
+            }</div>`
+          : `<div class="msg ${c.from}">${esc(c.text)}</div>`,
+      )
       .join("")}</div>`;
   }
 
@@ -408,6 +460,20 @@ export class Panel {
     switch (t.dataset.act) {
       case "minimise":
         return this.toggle(false);
+      case "mic":
+        if (this.micState === "listening") return this.send({ type: "mic", action: "stop" });
+        if (this.micState === "idle") return this.send({ type: "mic", action: "start" });
+        return;
+      case "research":
+        this.composer.value = "Research ";
+        this.composer.focus();
+        this.composer.setSelectionRange(this.composer.value.length, this.composer.value.length);
+        return;
+      case "copy": {
+        const msg = this.view.chat[Number(t.dataset.i)];
+        if (msg) void navigator.clipboard.writeText(plainText(msg.text)).then(() => (t.textContent = "Copied"));
+        return;
+      }
       case "settings":
         return this.send({ type: "openSettings" });
       case "guide":

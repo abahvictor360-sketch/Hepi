@@ -1,3 +1,4 @@
+import type { PageRead } from "../content/reader";
 // Keeps track of the content script in every frame of every tab, and lets the brain read and act on them.
 // Elements inside an embedded frame get ids like "f3:e12" (frame 3, element e12). The top frame uses plain ids.
 import type { ActionResult, AudioGrab, PageAction, PageSnapshot, ToContent } from "../shared/types";
@@ -101,6 +102,7 @@ type RequestOp =
   | { op: "snapshot" }
   | { op: "act"; action: PageAction }
   | { op: "readText"; id: string }
+  | { op: "readPage"; scroll: boolean; max: number }
   | { op: "grabAudio"; id: string; maxSeconds: number; record: boolean };
 
 function request<T>(tabId: number, frameId: number, msg: RequestOp, timeoutMs = 30_000): Promise<T> {
@@ -216,4 +218,9 @@ function grabAudio(tabId: number, id: string, maxSeconds: number, record: boolea
   return request(tabId, frameId, { op: "grabAudio", id: local, maxSeconds, record }, (maxSeconds + 60) * 1000);
 }
 
-export const page = { snapshot: snapshotAll, act, readText, grabAudio };
+/** The whole page's text (top frame), scrolling through it first if asked. */
+function readPage(tabId: number, scroll: boolean, max = 60_000): Promise<PageRead> {
+  return request(tabId, 0, { op: "readPage", scroll, max }, 45_000);
+}
+
+export const page = { snapshot: snapshotAll, act, readText, grabAudio, readPage };

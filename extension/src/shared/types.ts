@@ -34,6 +34,8 @@ export interface Settings {
   guideIntervalSec: number; // minimum seconds between Guide me updates
   // Which AI does the thinking: Claude with the user's key, or a model running on this computer.
   onboarded: boolean; // finished or skipped the guided setup
+  searchEngine: "duckduckgo" | "bing" | "google" | "custom"; // for research
+  searchUrl: string; // custom search address, with %s where the words go (e.g. a SearXNG server)
   provider: "claude" | "local" | "cloud";
   cloudService: string; // id from CLOUD_SERVICES
   cloudKeys: Record<string, string>; // one key per service, kept when switching
@@ -89,6 +91,8 @@ export const DEFAULT_SETTINGS: Settings = {
   apiBaseUrl: "",
   guideIntervalSec: 30,
   onboarded: false,
+  searchEngine: "duckduckgo",
+  searchUrl: "",
   provider: "claude",
   cloudService: "openai",
   cloudKeys: {},
@@ -327,7 +331,8 @@ export type ToBackground =
   | { type: "guide"; on: boolean }
   | { type: "pageChanged" }
   | { type: "showSuggestion"; elementId: string }
-  | { type: "contextTask"; goal: string };
+  | { type: "contextTask"; goal: string }
+  | { type: "mic"; action: "start" | "stop" | "cancel" };
 
 // background -> content
 export type ToContent =
@@ -335,9 +340,14 @@ export type ToContent =
   | { type: "request"; requestId: string; op: "snapshot" }
   | { type: "request"; requestId: string; op: "act"; action: PageAction }
   | { type: "request"; requestId: string; op: "readText"; id: string }
+  | { type: "request"; requestId: string; op: "readPage"; scroll: boolean; max: number }
   | { type: "request"; requestId: string; op: "grabAudio"; id: string; maxSeconds: number; record: boolean }
-  | { type: "contextMenu"; action: "transcribe" | "proofread" }
-  | { type: "togglePanel"; open?: boolean };
+  | { type: "contextMenu"; action: "transcribe" | "proofread" | "natural" }
+  | { type: "togglePanel"; open?: boolean }
+  | { type: "mic"; state: MicState; text?: string; note?: string; maxSeconds?: number };
+
+/** Dictation into the chat box. */
+export type MicState = "idle" | "starting" | "listening" | "transcribing";
 
 export interface LogEntry {
   at: number;

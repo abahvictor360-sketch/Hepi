@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Allow the microphone for Hepi</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body class="mic-page">
+<main class="mic-card">
+  <h1>Talk to Hepi</h1>
+  <p id="micText">To type by voice, Hepi needs your microphone. Your browser will ask you once.</p>
+  <p class="hint">Hepi only listens while the microphone button is on, and the sound is turned into text on this computer (or by the speech service you chose in settings).</p>
+  <div class="row"><button type="button" class="btn primary" id="allowMic">Allow the microphone</button></div>
+  <p class="status" id="micStatus" role="status"></p>
+</main>
+<script type="module" src="mic.js"></script>
+</body>
+</html>

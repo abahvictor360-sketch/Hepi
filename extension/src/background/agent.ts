@@ -1,3 +1,4 @@
+import { searchEngineFor, formatPage, formatResults, limitsFor, readInBackground, type ResearchLimits } from "./research";
 // The agent loop: observe the page, let Claude decide, check safety, act, verify, repeat.
 import Anthropic from "@anthropic-ai/sdk";
 import { snapshotToText } from "../shared/format";
@@ -13,6 +14,7 @@ import { transcribe } from "./speech";
 import { PageGone, page, splitId, waitForTab } from "./tabs";
 
 const MAX_TURNS = 40;
+
 
 type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type MessageParam = Anthropic.Beta.BetaMessageParam;
@@ -59,6 +61,8 @@ export class Task {
     return this.view.status === "running" || this.view.status === "waiting";
   }
 
+  private research: { limits: ResearchLimits; searches: number; pages: number } = { limits: limitsFor(false), searches: 0, pages: 0 };
+
   // ---------- Controls from the panel ----------
 
   stop() {
@@ -90,6 +94,7 @@ export class Task {
     this.settings = settings;
     try {
       const client = makeModelClient(settings);
+      this.research = { limits: limitsFor(client.local), searches: 0, pages: 0 };
       const [profile, answers, documents, notes] = await Promise.all([getProfile(), getSavedAnswers(), getDocuments(), getSiteNotes()]);
 
       await this.log("task", `Started: ${this.view.goal}`);
@@ -485,6 +490,63 @@ export class Task {
         this.update({ thinking: `Waiting ${secs}s for the page…` });
         await sleep(secs * 1000, this.abort.signal);
         return { result: ok(use, `Waited ${secs} seconds.`), acted: true };
+      }
+
+      case "read_page": {
+        const step = this.addStep("Read the whole page", "Scrolling through it");
+        this.update({ thinking: "Reading the whole page…" });
+        const r = await page.readPage(this.tabId, true, this.research.limits.perPage * 5);
+        this.setStep(step, "done", `${r.words.toLocaleString()} words${r.truncated ? " (the first part)" : ""}`);
+        await this.log("action", `Read the page: ${r.title}`);
+        return { result: ok(use, formatPage(r, r.truncated ? "The page is long; this is the first part.\n" : "")) };
+      }
+
+      case "web_search": {
+        const query = String(input.query ?? "").trim().slice(0, 300);
+        const rs = this.research;
+        if (!query) return { result: err(use, "Give a search query.") };
+        if (rs.searches >= rs.limits.searches) return { result: err(use, `That's the limit of ${rs.limits.searches} searches for one task. Write the report from what you have.`) };
+        rs.searches++;
+        const engine = searchEngineFor(this.settings ?? { searchEngine: "duckduckgo", searchUrl: "" });
+        const step = this.addStep(`Search: ${query}`, engine.name);
+        this.update({ thinking: `Searching ${engine.name} for "${query}"…` });
+        try {
+          const r = await readInBackground(engine.url(query), this.tabId, 20_000, this.abort.signal);
+          this.setStep(step, r.results?.length ? "done" : "failed", r.captcha ? "The search engine asked for a CAPTCHA" : `${r.results?.length ?? 0} results`);
+          await this.log("action", `Searched: ${query}`);
+          return { result: ok(use, formatResults(query, engine.name, r)) };
+        } catch (e) {
+          if (this.abort.signal.aborted) throw e;
+          this.setStep(step, "failed", (e as Error).message);
+          return { result: err(use, `The search didn't work: ${(e as Error).message}`) };
+        }
+      }
+
+      case "read_url": {
+        const rs = this.research;
+        let url: URL;
+        try {
+          url = new URL(String(input.url ?? ""));
+          if (!/^https?:$/.test(url.protocol)) throw new Error();
+        } catch {
+          return { result: err(use, "Only http(s) links can be read.") };
+        }
+        if (rs.pages >= rs.limits.pages) return { result: err(use, `That's the limit of ${rs.limits.pages} pages for one task. Write the report from what you have.`) };
+        if ((this.settings?.disabledSites ?? []).includes(url.host)) return { result: err(use, "The user turned Hepi off on that site.") };
+        if (/\.pdf($|\?)/i.test(url.pathname)) return { result: err(use, "Hepi can't read PDFs during research yet. Try another source.") };
+        rs.pages++;
+        const step = this.addStep(`Read ${url.host.replace(/^www\./, "")}`, "");
+        this.update({ thinking: `Reading ${url.host} (${rs.pages} of up to ${rs.limits.pages})…` });
+        try {
+          const r = await readInBackground(url.href, this.tabId, rs.limits.perPage, this.abort.signal);
+          this.setStep(step, "done", r.title || url.href);
+          await this.log("action", `Read ${url.href}`);
+          return { result: ok(use, r.captcha && r.words < 80 ? "That page showed a CAPTCHA instead of its content. Try another source." : formatPage(r)) };
+        } catch (e) {
+          if (this.abort.signal.aborted) throw e;
+          this.setStep(step, "failed", (e as Error).message);
+          return { result: err(use, `Couldn't read that page: ${(e as Error).message}`) };
+        }
       }
 
       case "finish":

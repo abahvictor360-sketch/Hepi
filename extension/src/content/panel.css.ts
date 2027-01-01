@@ -26,6 +26,7 @@ export const PANEL_CSS = /* css */ `
   --accent: #0F766E;           /* Hepi teal: white on it is 5.5:1 */
   --accent-text: #0B5F59;      /* teal text on glass or white */
   --on-accent: #FFFFFF;
+  --on-attention: #FFFFFF;
   --accent-soft: rgba(15, 118, 110, 0.10);
   --accent-halo: rgba(15, 118, 110, 0.28);
   --attention: #B93A0C;        /* "needs you": 5.5:1 on white */
@@ -69,6 +70,7 @@ export const PANEL_CSS = /* css */ `
   --accent: #2DD4BF;
   --accent-text: #5EEAD4;
   --on-accent: #06201D;
+  --on-attention: #2A1104;
   --accent-soft: rgba(45, 212, 191, 0.14);
   --accent-halo: rgba(45, 212, 191, 0.30);
   --attention: #FF9F5A;
@@ -284,6 +286,16 @@ export const PANEL_CSS = /* css */ `
 .chat { display: flex; flex-direction: column; gap: 6px; }
 .msg { padding: 9px 12px; font-size: 14px; line-height: 21px; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; animation: hepi-msg 200ms var(--ease-out); max-width: 92%; }
 .msg.hepi { color: var(--label); border-radius: 16px 16px 16px 6px; align-self: flex-start; }
+.msg.md { white-space: normal; }
+.msg.md p { margin: 0 0 8px; }
+.msg.md > :last-child { margin-bottom: 0; }
+.msg.md h3, .msg.md h4, .msg.md h5 { font-size: 14px; line-height: 20px; font-weight: 650; margin: 12px 0 4px; color: var(--label); }
+.msg.md > h3:first-child, .msg.md > h4:first-child { margin-top: 0; }
+.msg.md ul, .msg.md ol { margin: 0 0 8px; padding-left: 20px; }
+.msg.md li { margin: 2px 0; }
+.msg.md a { color: var(--accent-text); text-underline-offset: 2px; }
+.msg.md code { font: 12.5px ui-monospace, "SF Mono", Menlo, monospace; background: var(--fill); padding: 1px 5px; border-radius: 5px; }
+.msg.md .copy { display: flex; margin-top: 8px; min-height: 30px; padding: 0 12px; font-size: 12.5px; }
 .msg.user { background: var(--accent-soft); color: var(--label); align-self: flex-end; border-radius: 16px 16px 6px 16px; max-width: 85%; }
 @keyframes hepi-msg { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
 .error { color: var(--danger); font-size: 13px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--danger); }
@@ -329,6 +341,11 @@ textarea.input { resize: vertical; min-height: 64px; line-height: 1.45; }
 .btn.primary, .btn.attention { background: var(--accent); color: var(--on-accent); }
 .btn.stop { background: var(--fill); color: var(--label); }
 .composer .btn.stop { width: auto; padding: 0 14px 0 12px; border-radius: 999px; }
+.composer .btn.mic { background: transparent; color: var(--label-2); box-shadow: none; }
+.composer .btn.mic:hover:not(:disabled) { background: var(--fill); color: var(--label); }
+.composer .btn.mic.on { background: var(--attention); color: var(--on-attention, #fff); animation: hepi-pulse 1.6s ease-in-out infinite; }
+.mic-note { margin: 6px 20px 0; font-size: 12.5px; line-height: 18px; color: var(--label-2); }
+@keyframes hepi-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--attention) 45%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
 .btn.danger { background: var(--danger); color: #FFFFFF; }
 .btn.link { background: transparent; color: var(--accent-text); padding: 4px 8px; min-height: 28px; font-weight: 500; border-radius: 8px; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -393,7 +410,7 @@ textarea.input { resize: vertical; min-height: 64px; line-height: 1.45; }
   .panel, .panel.open { transform: none !important; transition-property: opacity, visibility; transition-duration: 120ms; }
   .ring, .btn, .bubble, .icon-btn, .segmented span { transition: none !important; }
   .card, .msg { animation: none; }
-  .bubble.working::after, .progress > i { animation: none; }
+  .bubble.working::after, .progress > i, .composer .btn.mic.on { animation: none; }
   .progress > i { width: 100%; opacity: 0.5; }
 }
 `;

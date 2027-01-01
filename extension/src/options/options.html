@@ -358,6 +358,20 @@
           <textarea id="disabledSites" rows="3"></textarea>
         </div>
         <div class="field">
+          <label for="searchEngine">Research: search with</label>
+          <select id="searchEngine">
+            <option value="duckduckgo">DuckDuckGo</option>
+            <option value="bing">Bing</option>
+            <option value="google">Google</option>
+            <option value="custom">Another search engine…</option>
+          </select>
+          <div class="field" id="searchUrlField" hidden>
+            <label for="searchUrl">Search address <span class="opt">(put %s where the words go)</span></label>
+            <input id="searchUrl" type="url" placeholder="https://searx.example.org/search?q=%s" autocomplete="off" spellcheck="false">
+          </div>
+          <p class="hint">When you ask Hepi to research something, it searches here and reads the best pages in background tabs, then closes them.</p>
+        </div>
+        <div class="field">
           <label for="guideInterval">Guide me: look again at most every</label>
           <select id="guideInterval">
             <option value="15">15 seconds</option>

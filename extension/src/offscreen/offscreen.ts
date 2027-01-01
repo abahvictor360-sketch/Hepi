@@ -16,6 +16,12 @@ export interface TranscribeRequest {
   maxSeconds: number;
 }
 
+export type MicRequest =
+  | { target: "offscreen"; type: "micStart"; maxSeconds: number }
+  | { target: "offscreen"; type: "micStop"; cancel?: boolean; req: TranscribeRequest };
+
+export type MicReply = { ok: true } | { ok: false; error: string; needsPermission?: boolean };
+
 export type TranscribeReply = { ok: true; text: string; seconds: number } | { ok: false; error: string; retryByRecording?: boolean };
 
 const progress = (jobId: string, text: string) => void chrome.runtime.sendMessage({ type: "speechProgress", jobId, text }).catch(() => {});
@@ -143,4 +149,57 @@ chrome.runtime.onMessage.addListener((msg: TranscribeRequest, _sender, reply: (r
     }
   })();
   return true; // reply later
+});
+
+// ---------- Dictation: recording the microphone ----------
+
+let rec: { recorder: MediaRecorder; stream: MediaStream; chunks: Blob[]; timer: ReturnType<typeof setTimeout> } | null = null;
+
+async function micStart(maxSeconds: number): Promise<MicReply> {
+  if (rec) return { ok: true };
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (e) {
+    const name = (e as DOMException).name;
+    if (name === "NotFoundError") return { ok: false, error: "No microphone was found." };
+    return { ok: false, error: "Hepi needs permission to use the microphone.", needsPermission: true };
+  }
+  const recorder = new MediaRecorder(stream);
+  const chunks: Blob[] = [];
+  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.start(250);
+  // Stop by itself after the limit; the panel shows a countdown.
+  const timer = setTimeout(() => void chrome.runtime.sendMessage({ type: "micLimit" }).catch(() => {}), maxSeconds * 1000);
+  rec = { recorder, stream, chunks, timer };
+  return { ok: true };
+}
+
+async function micStop(cancel: boolean, req: TranscribeRequest): Promise<TranscribeReply> {
+  const r = rec;
+  rec = null;
+  if (!r) return { ok: false, error: "Hepi wasn't listening." };
+  clearTimeout(r.timer);
+  await new Promise<void>((resolve) => {
+    r.recorder.onstop = () => resolve();
+    r.recorder.stop();
+  });
+  r.stream.getTracks().forEach((t) => t.stop());
+  if (cancel) return { ok: true, text: "", seconds: 0 };
+  const blob = new Blob(r.chunks, { type: r.recorder.mimeType || "audio/webm" });
+  if (blob.size < 1000) return { ok: true, text: "", seconds: 0 };
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const samples = await toSamples({ kind: "bytes", data: btoa(bin), mime: blob.type }, req.maxSeconds);
+  const raw = req.engine === "server" ? await transcribeOnServer(samples, req) : await transcribeInBrowser(samples, req);
+  return { ok: true, text: tidyTranscript(raw), seconds: Math.round(samples.length / SPEECH_RATE) };
+}
+
+chrome.runtime.onMessage.addListener((msg: MicRequest, _sender, reply: (r: MicReply | TranscribeReply) => void) => {
+  if (msg?.target !== "offscreen" || (msg.type !== "micStart" && msg.type !== "micStop")) return;
+  (msg.type === "micStart" ? micStart(msg.maxSeconds) : micStop(Boolean(msg.cancel), msg.req))
+    .then(reply)
+    .catch((e: Error) => reply({ ok: false, error: e.message || String(e) }));
+  return true;
 });

@@ -10,6 +10,7 @@ cpSync(`${root}public`, dist, { recursive: true });
 cpSync(`${root}src/options/options.html`, `${dist}/options.html`);
 cpSync(`${root}src/options/options.css`, `${dist}/options.css`);
 cpSync(`${root}src/offscreen/offscreen.html`, `${dist}/offscreen.html`);
+cpSync(`${root}src/mic/mic.html`, `${dist}/mic.html`);
 // The speech model's runtime (WebAssembly) ships inside Hepi: extensions may not load code from the internet.
 cpSync(`${root}node_modules/pdfjs-dist/build/pdf.worker.min.mjs`, `${dist}/pdf.worker.min.mjs`);
 mkdirSync(`${dist}/ort`, { recursive: true });
@@ -22,6 +23,7 @@ const builds = [
   { entryPoints: [`${root}src/background/index.ts`], outfile: `${dist}/background.js`, format: "esm" },
   { entryPoints: [`${root}src/content/index.ts`], outfile: `${dist}/content.js`, format: "iife" },
   { entryPoints: [`${root}src/options/options.ts`], outfile: `${dist}/options.js`, format: "esm" },
+  { entryPoints: [`${root}src/mic/mic.ts`], outfile: `${dist}/mic.js`, format: "esm", sourcemap: false },
   { entryPoints: [`${root}src/offscreen/offscreen.ts`], outfile: `${dist}/offscreen.js`, format: "esm", sourcemap: false },
 ];
 if (process.argv.includes("--watch")) {

@@ -7,6 +7,7 @@ import { Panel } from "./panel";
 import { Ring } from "./ring";
 import { grabAudio } from "./audio";
 import { HEPI_HOST_ID, describeElement, findById, idFor, readText, takeSnapshot } from "./snapshot";
+import { readPage } from "./reader";
 
 declare global {
   interface Window {
@@ -71,6 +72,10 @@ async function main() {
       if (isTop) ensurePanel().toggle(msg.open);
       return;
     }
+    if (msg.type === "mic") {
+      if (isTop) ensurePanel().micUpdate(msg.state, msg.text, msg.note, msg.maxSeconds);
+      return;
+    }
     if (msg.type === "view") {
       if (!isTop) return;
       const p = ensurePanel();
@@ -93,6 +98,7 @@ async function main() {
       try {
         if (msg.op === "snapshot") payload = takeSnapshot();
         else if (msg.op === "readText") payload = readText(msg.id);
+        else if (msg.op === "readPage") payload = await readPage({ scroll: msg.scroll, max: msg.max });
         else if (msg.op === "grabAudio") {
           const el = findById(msg.id);
           payload = await grabAudio(msg.id, msg.maxSeconds, msg.record, (label) => highlight(el, label));
@@ -120,7 +126,7 @@ async function main() {
   // Remember what the user right-clicked, for "Transcribe with Hepi" and "Fix my writing with Hepi".
   let lastTarget: Element | null = null;
   addEventListener("contextmenu", (e) => (lastTarget = e.composedPath()[0] as Element), true);
-  function contextGoal(action: "transcribe" | "proofread"): string {
+  function contextGoal(action: "transcribe" | "proofread" | "natural"): string {
     const t = lastTarget instanceof Element ? lastTarget : null;
     if (action === "transcribe") {
       const media = t?.closest("audio, video") ?? (t?.querySelector?.("audio, video") as Element | null);
@@ -133,6 +139,8 @@ async function main() {
     if (!editable) return "";
     const d = describeElement(editable);
     if (d.sensitive) return "";
+    if (action === "natural")
+      return `Make the text in [${d.id}] ("${d.label.slice(0, 60)}") sound natural, like a real person wrote it: plain words, varied sentences, no stiff or robotic phrases. Keep my meaning, facts, language and formatting. Propose it with correct_text (whole sentences are fine as edits).`;
     return `Proofread the text in [${d.id}] ("${d.label.slice(0, 60)}"). Fix spelling, grammar and punctuation with correct_text. Keep my meaning, tone and formatting, and don't rewrite what is already correct.`;
   }
 

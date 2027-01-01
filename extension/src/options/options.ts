@@ -74,6 +74,11 @@ async function load() {
   $<HTMLTextAreaElement>("disabledSites").value = settings.disabledSites.join("\n");
   $<HTMLSelectElement>("guideInterval").value = String(settings.guideIntervalSec);
   $<HTMLSelectElement>("theme").value = settings.theme;
+  $<HTMLSelectElement>("searchEngine").value = settings.searchEngine ?? "duckduckgo";
+  $<HTMLInputElement>("searchUrl").value = settings.searchUrl ?? "";
+  const showSearchUrl = () => ($("searchUrlField").hidden = $<HTMLSelectElement>("searchEngine").value !== "custom");
+  showSearchUrl();
+  $("searchEngine").addEventListener("change", showSearchUrl);
   $("reduceTransparency").checked = settings.reduceTransparency;
   $<HTMLSelectElement>("docKind").innerHTML = DOCUMENT_KINDS.map((k) => `<option value="${k.id}">${k.name}</option>`).join("");
 
@@ -745,7 +750,14 @@ $("saveControl").onclick = async () => {
     .filter(Boolean);
   const guideIntervalSec = Number($<HTMLSelectElement>("guideInterval").value) || 30;
   const theme = $<HTMLSelectElement>("theme").value as Settings["theme"];
-  await saveSettings({ mode, disabledSites, guideIntervalSec, theme, reduceTransparency: $("reduceTransparency").checked });
+  const searchEngine = $<HTMLSelectElement>("searchEngine").value as Settings["searchEngine"];
+  const searchUrl = $<HTMLInputElement>("searchUrl").value.trim();
+  if (searchEngine === "custom" && !/^https?:\/\/.+%s/.test(searchUrl)) {
+    $("controlStatus").textContent = "Add a search address with %s where the words go.";
+    $("searchUrl").focus();
+    return;
+  }
+  await saveSettings({ mode, disabledSites, guideIntervalSec, theme, searchEngine, searchUrl, reduceTransparency: $("reduceTransparency").checked });
   status("controlStatus", "Saved. Reload open pages for site changes to apply.", "ok");
 };
 

@@ -2,6 +2,7 @@
 import { getSettings, saveSettings } from "../shared/storage";
 import { GUIDE_OFF, IDLE_VIEW, type ControlMode, type TaskView, type ToBackground } from "../shared/types";
 import { Task } from "./agent";
+import { DICTATION_MAX_SECONDS, micStart, micStop } from "./speech";
 import { Guide } from "./guide";
 import { allowLocalServers, isReady } from "./providers";
 import { attach, detach, joinId, page, post, resolveResponse } from "./tabs";
@@ -114,6 +115,9 @@ chrome.runtime.onConnect.addListener((port) => {
         void page.act(tabId, { type: "highlight", id: msg.elementId, label: "Here" }).catch(() => {});
         setTimeout(() => void page.act(tabId, { type: "clearHighlight" }).catch(() => {}), 4000);
         break;
+      case "mic":
+        void dictation(tabId, msg.action);
+        break;
       case "openSettings":
         if (msg.section) void chrome.tabs.create({ url: chrome.runtime.getURL(`options.html#${msg.section}`) });
         else void chrome.runtime.openOptionsPage();
@@ -127,7 +131,42 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
+// ---------- Dictation (the microphone button in the chat box) ----------
+
+let micTab: number | null = null;
+
+async function dictation(tabId: number, action: "start" | "stop" | "cancel") {
+  if (action === "start") {
+    if (micTab !== null && micTab !== tabId) await dictation(micTab, "cancel");
+    micTab = tabId;
+    post(tabId, { type: "mic", state: "starting" });
+    const r = await micStart().catch((e: Error) => ({ ok: false as const, error: e.message }));
+    if (!r.ok) {
+      micTab = null;
+      const note = "needsPermission" in r && r.needsPermission ? "Allow the microphone in the tab that just opened, then press the mic again." : r.error;
+      post(tabId, { type: "mic", state: "idle", note });
+      return;
+    }
+    post(tabId, { type: "mic", state: "listening", maxSeconds: DICTATION_MAX_SECONDS });
+    return;
+  }
+  if (micTab !== tabId) return;
+  micTab = null;
+  const cancel = action === "cancel";
+  if (!cancel) post(tabId, { type: "mic", state: "transcribing", note: "Turning your words into text…" });
+  const s = await getSettings();
+  const r = await micStop(s, cancel, (note) => post(tabId, { type: "mic", state: "transcribing", note })).catch((e: Error) => ({ ok: false as const, error: e.message }));
+  if (cancel) return post(tabId, { type: "mic", state: "idle" });
+  if (!r.ok) return post(tabId, { type: "mic", state: "idle", note: r.error });
+  post(tabId, { type: "mic", state: "idle", text: r.text, note: r.text ? "" : "I didn't catch anything. Try again a little closer to the mic." });
+}
+
+chrome.runtime.onMessage.addListener((msg: { type?: string }) => {
+  if (msg?.type === "micLimit" && micTab !== null) void dictation(micTab, "stop");
+});
+
 chrome.tabs.onRemoved.addListener((tabId) => {
+  if (micTab === tabId) void dictation(tabId, "cancel");
   tasks.get(tabId)?.stop();
   tasks.delete(tabId);
   guides.get(tabId)?.setOn(false);
@@ -148,12 +187,18 @@ function createMenus() {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: "hepi-transcribe", title: "Transcribe with Hepi", contexts: ["audio", "video"] });
     chrome.contextMenus.create({ id: "hepi-proofread", title: "Fix my writing with Hepi", contexts: ["editable"] });
+    chrome.contextMenus.create({ id: "hepi-natural", title: "Make it sound natural with Hepi", contexts: ["editable"] });
+    chrome.contextMenus.create({ id: "hepi-summarise", title: "Summarise this page with Hepi", contexts: ["page"] });
   });
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab?.id === undefined) return;
-  const action = info.menuItemId === "hepi-transcribe" ? "transcribe" : info.menuItemId === "hepi-proofread" ? "proofread" : null;
+  if (info.menuItemId === "hepi-summarise") {
+    void startTask(tab.id, "Read this whole page and give me a detailed, well-organised summary: the gist first, then the important points, then what it means for me.");
+    return;
+  }
+  const action = info.menuItemId === "hepi-transcribe" ? "transcribe" : info.menuItemId === "hepi-proofread" ? "proofread" : info.menuItemId === "hepi-natural" ? "natural" : null;
   if (action) post(tab.id, { type: "contextMenu", action }, info.frameId ?? 0);
 });
 
