@@ -6,7 +6,8 @@ import { PANEL_CSS } from "./panel.css";
 import { HEPI_HOST_ID } from "./snapshot";
 import { Spring, project } from "./spring";
 
-const BUBBLE = 48;
+const BUBBLE = 52;
+const PANEL_W = 392;
 const EDGE = 16;
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -23,7 +24,9 @@ export class Panel {
   private composer!: HTMLInputElement;
   private sendBtn!: HTMLButtonElement;
   private footer!: HTMLDivElement;
-  private modeSelect!: HTMLSelectElement;
+  private modeGroup!: HTMLFieldSetElement;
+  private statusChip!: HTMLSpanElement;
+  private root!: HTMLDivElement;
   private livePolite!: HTMLDivElement;
   private liveAssertive!: HTMLDivElement;
   private ring!: HTMLDivElement;
@@ -66,18 +69,16 @@ export class Panel {
     style.textContent = PANEL_CSS;
     const root = document.createElement("div");
     root.className = "root";
+    this.root = root;
+    this.setAppearance("system", false);
     root.innerHTML = `
       <div class="ring" aria-hidden="true"><span class="chip"></span></div>
-      <section class="panel" role="complementary" aria-label="Hepi assistant">
+      <section class="panel glass" role="complementary" aria-label="Hepi assistant">
         <div class="header">
           <span class="logo" aria-hidden="true">${MARK}</span>
-          <span class="title">Hepi</span>
-          <label class="sr-only" for="hepi-mode">Control mode</label>
-          <select class="mode" id="hepi-mode" title="Control mode">
-            <option value="watch">Watch</option>
-            <option value="confirm">Confirm</option>
-            <option value="auto">Auto</option>
-          </select>
+          <span class="title" translate="no">Hepi</span>
+          <span class="status-chip" aria-hidden="true"></span>
+          <span class="spacer"></span>
           <button class="icon-btn guide-btn" data-act="guide" aria-pressed="false" aria-label="Guide me: watch this page and suggest what to do" title="Guide me">${ICONS.eye}</button>
           <button class="icon-btn" data-act="settings" aria-label="Open Hepi settings" title="Settings">${ICONS.settings}</button>
           <button class="icon-btn" data-act="minimise" aria-label="Minimise Hepi" title="Minimise">${ICONS.minimise}</button>
@@ -85,14 +86,22 @@ export class Panel {
         <div class="body"></div>
         <form class="composer">
           <label class="sr-only" for="hepi-input">Message Hepi</label>
-          <input class="input" id="hepi-input" autocomplete="off" placeholder="Tell Hepi what to do…" />
+          <input class="input" id="hepi-input" autocomplete="off" spellcheck="true" placeholder="Tell Hepi what to do…" />
           <button class="btn primary" type="submit" aria-label="Send">${ICONS.send}</button>
         </form>
-        <div class="footer"></div>
+        <div class="footer">
+          <fieldset class="segmented" title="How much Hepi may do on its own">
+            <legend>Control mode</legend>
+            ${(["watch", "confirm", "auto"] as const)
+              .map((m) => `<label title="${modeHint(m)}"><input type="radio" name="hepi-mode" value="${m}" /><span>${m[0].toUpperCase() + m.slice(1)}</span></label>`)
+              .join("")}
+          </fieldset>
+          <span class="meta"></span>
+        </div>
         <div class="sr-only" aria-live="polite"></div>
         <div class="sr-only" aria-live="assertive"></div>
       </section>
-      <button class="bubble" aria-label="Open Hepi assistant" aria-expanded="false">${MARK}<span class="badge"></span></button>
+      <button class="bubble glass" aria-label="Open Hepi assistant" aria-expanded="false">${MARK}<span class="badge"></span></button>
     `;
     this.shadow.append(style, root);
 
@@ -104,13 +113,14 @@ export class Panel {
     this.composer = $("#hepi-input");
     this.sendBtn = $(".composer button");
     this.footer = $(".footer");
-    this.modeSelect = $("select.mode");
+    this.modeGroup = $("fieldset.segmented");
+    this.statusChip = $(".status-chip");
     this.guideBtn = $(".guide-btn");
     const lives = root.querySelectorAll<HTMLDivElement>("[aria-live]");
     this.livePolite = lives[0];
     this.liveAssertive = lives[1];
 
-    this.modeSelect.addEventListener("change", () => this.send({ type: "setMode", mode: this.modeSelect.value as ControlMode }));
+    this.modeGroup.addEventListener("change", (e) => this.send({ type: "setMode", mode: (e.target as HTMLInputElement).value as ControlMode }));
     $<HTMLFormElement>(".composer").addEventListener("submit", (e) => {
       e.preventDefault();
       const text = this.composer.value.trim();
@@ -161,7 +171,7 @@ export class Panel {
     this.bubble.classList.toggle("info", fresh && !this.isOpen);
     this.mode = mode;
     this.hasApiKey = hasApiKey;
-    this.modeSelect.value = mode;
+    this.modeGroup.querySelectorAll<HTMLInputElement>("input").forEach((r) => (r.checked = r.value === mode));
 
     const busy = view.status === "running" || view.status === "waiting";
     this.bubble.classList.toggle("working", view.status === "running");
@@ -171,7 +181,11 @@ export class Panel {
     const answerBox = this.shadow.querySelector<HTMLInputElement | HTMLTextAreaElement>("#hepi-answer");
     const keepAnswer = answerBox && view.needsYou?.id === wasNeed ? answerBox.value : "";
 
+    this.statusChip.textContent = view.needsYou ? "Needs you" : view.status === "running" ? "Working" : guide.on ? "Watching" : "";
+    this.statusChip.className = `status-chip${view.needsYou ? " needs" : view.status === "running" ? " working" : ""}`;
+
     this.body.innerHTML = [
+      `<div class="scroll-edge" aria-hidden="true"></div>`,
       !hasApiKey ? this.setupNotice() : "",
       guide.on && hasApiKey && !busy ? this.guideBlock(guide) : "",
       view.status === "idle" && hasApiKey ? this.idleBlock(guide.on) : "",
@@ -179,20 +193,28 @@ export class Panel {
       view.needsYou ? this.needsBlock(view.needsYou) : "",
       view.steps.length ? this.stepsBlock(view.steps) : "",
       view.chat.length ? this.chatBlock() : "",
-      view.error ? `<p class="error" role="alert">${esc(view.error)}</p>` : "",
+      view.error
+        ? `<div class="error" role="alert">${esc(view.error)}${/settings/i.test(view.error) ? `<div class="row"><button class="btn" data-act="settings">${ICONS.settings}Open settings</button></div>` : ""}</div>`
+        : "",
     ].join("");
 
     const newAnswer = this.shadow.querySelector<HTMLInputElement | HTMLTextAreaElement>("#hepi-answer");
     if (newAnswer && keepAnswer) newAnswer.value = keepAnswer;
 
     this.composer.disabled = busy || !hasApiKey;
-    this.sendBtn.disabled = busy || !hasApiKey;
+    // While Hepi works, the send button becomes Stop (Esc works too).
+    this.sendBtn.disabled = !hasApiKey;
+    this.sendBtn.type = busy ? "button" : "submit";
+    this.sendBtn.dataset.act = busy ? "stop" : "";
+    this.sendBtn.className = busy ? "btn stop" : "btn primary";
+    this.sendBtn.setAttribute("aria-label", busy ? "Stop Hepi (Esc)" : "Send");
+    this.sendBtn.title = busy ? "Stop (Esc)" : "Send";
+    this.sendBtn.innerHTML = busy ? `${ICONS.stop}<span>Stop</span>` : ICONS.send;
     this.composer.placeholder = busy ? "Hepi is working…" : "Tell Hepi what to do…";
 
-    this.footer.innerHTML = `
-      ${busy ? `<button class="btn danger" data-act="stop" title="Stop (Esc)">${ICONS.stop}Stop</button>` : `<span>${modeHint(mode)}</span>`}
-      <span>${view.costUsd + guide.costUsd > 0 ? `≈ $${(view.costUsd + guide.costUsd).toFixed(view.costUsd + guide.costUsd < 0.1 ? 3 : 2)}` : ""}
-      <button class="btn link" data-act="log">Log</button></span>`;
+    const cost = view.costUsd + guide.costUsd;
+    this.footer.querySelector(".meta")!.innerHTML = `${cost > 0 ? `<span title="Estimated cost so far">≈ $${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ""}
+      <button class="btn link" data-act="log">Activity</button>`;
 
     // Announcements for screen readers.
     if (view.thinking && view.thinking !== this.lastAnnounced) {
@@ -213,6 +235,17 @@ export class Panel {
     this.placePanel();
   }
 
+  /** Theme (system, light, dark) and "reduce transparency", from settings. */
+  setAppearance(theme: "system" | "light" | "dark", reduceTransparency: boolean) {
+    const mq = matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      this.root.dataset.theme = theme === "dark" || (theme === "system" && mq.matches) ? "dark" : "light";
+    };
+    apply();
+    mq.onchange = theme === "system" ? apply : null;
+    this.root.dataset.rt = reduceTransparency ? "on" : "off";
+  }
+
   highlight(el: HTMLElement | null, label: string) {
     this.ringTarget = el;
     const chip = this.ring.querySelector(".chip")!;
@@ -224,8 +257,8 @@ export class Panel {
   // ---------- Blocks ----------
 
   private setupNotice() {
-    return `<div class="notice"><strong>Welcome to Hepi.</strong> Add your Claude API key and your profile in Settings to start.
-      <div class="quick" style="margin-top:8px"><button class="btn primary" data-act="settings">${ICONS.settings}Open settings</button></div></div>`;
+    return `<div class="notice"><strong>Welcome to Hepi.</strong> Choose an AI in Settings to start: Claude with your API key, or a free model on this computer.
+      <div class="quick"><button class="btn primary" data-act="settings">${ICONS.settings}Open settings</button></div></div>`;
   }
 
   private guideBlock(g: GuideView) {
@@ -253,8 +286,8 @@ export class Panel {
   }
 
   private idleBlock(guideOn = false) {
-    return `${guideOn ? "" : `<div class="notice">Hi! I can fill in forms and do tasks on this page, or press the eye to have me watch the page and suggest what to do. You stay in control: I'll ask before anything important.</div>`}
-      <div class="quick">
+    return `${guideOn ? "" : `<p class="intro">I can fill in forms, fix your writing, listen to audio and do tasks on this page. I'll ask before anything important.</p>`}
+      <div class="chips">
         <button class="btn primary" data-goal="Fill in this form for me using my profile, page by page. Show me everything for review before it is submitted.">${ICONS.form}Fill this form</button>
         <button class="btn" data-goal="Find the text box I was writing in (or the main one on this page) and proofread it. Fix spelling, grammar and punctuation with correct_text, keeping my meaning and tone.">${ICONS.pen}Fix my writing</button>
         <button class="btn" data-goal="Find the audio or video on this page, listen to it and show me a transcript. Then ask me whether to type it somewhere.">${ICONS.ear}Transcribe audio</button>
@@ -273,11 +306,11 @@ export class Panel {
       stopped: "Stopped",
       error: "Something went wrong",
     };
-    return `<div>
+    return `<div class="task">
       <div class="task-title">${esc(v.goal.length > 90 ? v.goal.slice(0, 89) + "…" : v.goal)}</div>
       <div class="task-sub"><span>${esc(statusText[v.status] ?? "")}</span><span>${v.pageCount > 1 ? `Page ${v.pageCount}` : ""}${total ? ` · ${done}/${total} steps` : ""}</span></div>
       ${running ? `<div class="progress indeterminate" role="progressbar" aria-label="Hepi is working"><i></i></div>` : ""}
-      ${v.status === "done" || v.status === "stopped" || v.status === "error" ? `<div class="quick" style="margin-top:8px"><button class="btn" data-act="new">New task</button></div>` : ""}
+      ${v.status === "done" || v.status === "stopped" || v.status === "error" ? `<div class="quick"><button class="btn" data-act="new">New task</button></div>` : ""}
     </div>`;
   }
 
@@ -293,13 +326,13 @@ export class Panel {
           <label class="remember"><input type="checkbox" id="hepi-remember" checked /> Remember this answer for next time</label>
         </div>`;
       case "approval":
-        return `<div class="card" role="alertdialog" aria-label="Approve action">${eyebrow}
-          <div class="q">${esc(n.title)}</div>
+        return `<div class="card" role="group" aria-labelledby="hepi-need-title">${eyebrow}
+          <div class="q" id="hepi-need-title">${esc(n.title)}</div>
           ${n.detail ? `<div class="detail">${esc(n.detail)}</div>` : ""}
           ${n.review?.length ? this.reviewBlock(n.review) : ""}
           ${n.edits?.length ? this.editsBlock(n.edits) : ""}
-          <div class="row"><button class="btn attention" data-act="approve" data-id="${n.id}">Approve</button>
-          <button class="btn" data-act="deny" data-id="${n.id}">Not now</button></div>
+          <div class="row"><button class="btn attention" data-act="approve" data-id="${n.id}">${n.edits?.length ? "Approve changes" : "Approve"}</button>
+          <button class="btn" data-act="deny" data-id="${n.id}">${n.edits?.length ? "Keep my text" : "Don't do it"}</button></div>
         </div>`;
       case "upload":
         return `<div class="card" role="group" aria-label="File needed">${eyebrow}
@@ -344,17 +377,17 @@ export class Panel {
   private stepsBlock(steps: StepItem[]) {
     const recent = steps.slice(-12);
     const word: Record<string, string> = { done: "Done", working: "Working", waiting: "Waiting", failed: "Failed", skipped: "Skipped" };
-    return `<ul class="steps" aria-label="Steps">${recent
+    return `<ol class="steps" aria-label="Steps">${recent
       .map(
-        (s) => `<li class="step ${s.status}"><span class="icon" title="${word[s.status]}">${ICONS[s.status]}</span>
+        (s) => `<li class="step ${s.status}"${s.status === "working" ? ` aria-current="step"` : ""}><span class="icon" title="${word[s.status]}">${ICONS[s.status]}</span>
         <span><span class="sr-only">${word[s.status]}: </span><span class="label">${esc(s.label)}</span>${s.aiWritten ? `<span class="tag">written by Hepi</span>` : ""}
         ${s.detail ? `<div class="detail">${esc(s.detail.length > 160 ? s.detail.slice(0, 159) + "…" : s.detail)}</div>` : ""}</span></li>`,
       )
-      .join("")}</ul>`;
+      .join("")}</ol>`;
   }
 
   private chatBlock() {
-    return `<div class="chat">${this.view.chat
+    return `<div class="chat" role="log" aria-label="Conversation">${this.view.chat
       .slice(-6)
       .map((c) => `<div class="msg ${c.from}">${esc(c.text)}</div>`)
       .join("")}</div>`;
@@ -517,7 +550,7 @@ export class Panel {
 
   private placePanel() {
     if (!this.panel) return;
-    const w = Math.min(360, innerWidth - 24);
+    const w = Math.min(PANEL_W, innerWidth - 24);
     const onLeft = this.sx.value + BUBBLE / 2 < innerWidth / 2;
     const x = onLeft ? EDGE : innerWidth - w - EDGE;
     const panelH = this.panel.offsetHeight || 400;

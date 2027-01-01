@@ -265,7 +265,7 @@ New facts are only saved after user approval ("Save this answer for next time?")
 
 ## 12. Interface design (UI / UX)
 
-> **Status: proposal, awaiting approval.** Colours, type and layout below are a starting point to agree on before building.
+> **Status: built.** Reworked in a "liquid glass" style (§12.4–12.5). Screenshots are in `docs/screens/`.
 
 ### 12.1 Design guidance used
 | Skill | What it contributed |
@@ -276,6 +276,9 @@ New facts are only saved after user approval ("Save this answer for next time?")
 | **AccessLint** | WCAG 2.2 AA scan and audit process |
 | **Bencium controlled UX designer** | Ask before design decisions, avoid generic AI-looking templates, one bold element |
 | **Apple design** (emilkowalski) | Fluid motion from Apple's WWDC talks: instant press feedback, 1:1 dragging, interruptible spring animations, momentum |
+| **Frontend design** (Anthropic) | Commit to one clear direction; avoid generic defaults |
+| **Emil design engineering** (emilkowalski) | Easing curves, timings, press scale, "exits faster than entrances" |
+| **Liquid glass skill** (xenitV1) | Glass recipe (tint, rim, sheen), glass only on the floating layer, fallbacks for reduced transparency and high contrast |
 
 ### 12.2 Design thesis
 **Hepi is a quiet co-pilot that sits on top of any site, always shows what it is doing, and asks before anything important.**
@@ -318,10 +321,13 @@ Panel wireframe:
 └──────────────────────────────────────┘
 ```
 
-### 12.4 Visual style
-- **Style:** minimal and Swiss: clean, grid-based, high contrast, borders and spacing instead of heavy shadows.
-- **Appearance:** follows the system light or dark setting; no separate theme switch needed.
-- **Material:** the panel (a floating functional layer) may use a light translucent background with blur. Page content never gets blur. It falls back to a solid surface when the user prefers reduced transparency or when contrast would drop.
+### 12.4 Visual style: liquid glass
+- **Glass only on the frame.** The panel shell and the bubble are glass: a thick tint (80% light, 78% dark) over `backdrop-filter: blur(28px) saturate(180%) contrast(0.9) brightness(1.05)`, a lit rim that is brighter top-left than bottom-right (mask-composited gradient), a soft top sheen, a 0.5 px edge and a deep soft shadow. The contrast and brightness floor keep text readable over busy pages.
+- **Content is opaque.** Cards, messages, the composer and approval cards sit on solid surfaces. Glass is never stacked on glass.
+- **Shape.** Concentric radii: panel 24, cards 14–16, chips 12, small items 6–10. Pill composer with a round send button that becomes a labelled **Stop**.
+- **Layout.** Header: logo, status chip ("Working", "Needs you"), Guide me, settings, minimise. Body fades out under the header and composer instead of hard lines. Footer: a segmented **Watch / Confirm / Auto** switch, cost and **Activity**.
+- **Appearance.** Follows system light/dark, or a fixed Light/Dark in settings. **Reduce transparency** (setting or system preference) makes the frame solid; `prefers-contrast: more` and forced colours switch to solid surfaces with real borders.
+- **Desktop app.** A transparent Electron window can't blur the desktop behind it, so the desktop panel uses the same rim and sheen with a thicker (94%) tint.
 - **Isolation:** all UI lives inside a Shadow DOM with its own styles, so websites cannot restyle Hepi and Hepi cannot break websites.
 
 ### 12.5 Colour tokens (contrast-checked)
@@ -329,17 +335,15 @@ One colour means one thing.
 
 | Token | Light | Dark | Meaning |
 |---|---|---|---|
-| `--hepi-primary` | `#0F766E` (white text 5.5:1) | `#2DD4BF` (dark text 10:1) | Hepi is acting; primary buttons; focus ring |
-| `--hepi-attention` | `#C2410C` (white text 5.2:1) | `#FB923C` (dark text 8.3:1) | **Needs you:** approvals, questions, hand-overs |
-| `--hepi-danger` | `#DC2626` (white text 4.8:1) | `#F87171` | Stop, errors, destructive actions |
-| `--hepi-bg` | `#FFFFFF` | `#0B1220` | Panel surface |
-| `--hepi-text` | `#134E4A` | `#E2E8F0` (15:1) | Main text |
-| `--hepi-muted` | `#475569` (7.6:1) | `#94A3B8` (7.3:1) | Secondary text |
-| `--hepi-border` | `#E2E8F0` | `#1E293B` | Dividers, card outlines |
+| `--accent` | `#0F766E` (white text 5.5:1) | `#2DD4BF` (text `#06201D`) | Hepi is acting; primary buttons; focus ring |
+| `--attention` | `#B93A0C` | `#FF9F5A` | **Needs you:** approvals, questions, hand-overs |
+| `--danger` | `#C4122F` | `#FF6B6B` | Errors, removed text |
+| `--success` | `#1E7F3A` | `#4ADE80` | Done steps, added text |
+| `--surface` | `#FFFFFF` | `#2C2C2E` | Opaque content (cards, messages) |
+| `--label` | `#1D1D1F` | `#F5F5F7` | Main text |
+| `--label-2` | `#4A4A50` | `#C2C2C8` | Secondary text (AA on glass and surfaces) |
 
-The generated palette suggested `#0D9488` and `#EA580C`. With white text they reach only 3.7:1 and 3.6:1, which fails WCAG AA for normal text, so darker shades are used for filled buttons.
-
-Status is never shown by colour alone: every state also has an icon and a word (✓ Done, ● Working, ○ Waiting, ! Needs you).
+All pairs pass axe (WCAG 2.2 AA) in both themes in the end-to-end tests. Status is never shown by colour alone: every state also has an icon and a word (✓ Done, ● Working, ○ Waiting, ! Needs you).
 
 ### 12.6 Typography
 - **Font:** system UI stack (`system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`), so Hepi feels native on each OS and needs no font download. Inter (the generated pairing) can be bundled locally later if the system stacks look too different.
@@ -350,7 +354,7 @@ Status is never shown by colour alone: every state also has an icon and a word (
 - **Hit targets:** at least 28 × 28 px on desktop, 44 × 44 px on touch (Android later), with 8 px or more between controls.
 - **Keyboard first:** every action is reachable by keyboard. `Alt+Shift+H` opens or closes, `Esc` stops, `Enter` approves the focused card, and focus is visible everywhere.
 - **Focus manners:** Hepi never steals focus from the page while the user is typing, and it never traps focus.
-- **Motion:** 150–250 ms ease-out, exits faster than entrances, small movements (8–12 px). The focus ring fades in; it does not bounce. Everything non-essential is switched off with `prefers-reduced-motion`.
+- **Motion:** ease-out `cubic-bezier(0.23, 1, 0.32, 1)`; the panel opens in 320 ms and closes in 220 ms (exits faster than entrances); buttons scale to 0.97 on press; small movements (6–12 px). The focus ring fades in; it does not bounce. Everything non-essential is switched off with `prefers-reduced-motion`.
 - **Feedback:** something appears within 100 ms of any press; long steps show "Thinking…" with the step name.
 - **Fluid bubble and panel:**
   - Buttons react on press (pointer-down), not on release.
@@ -468,6 +472,11 @@ hepi/
 | **M10: Guide me** | Watch the page, explain it, predict what happens next, suggest what to do ("Show me" / "Do it") | ✅ Done (rate-limited, auto-pauses, advice only) |
 | **M11: Brand** | Logo and icon set (`brand/`) | ✅ Done |
 | **M12: Widgets and packaging** | Custom searchable dropdowns, date/time formats, zip package | ✅ Done |
+| **M13: Local models** | Ollama and OpenAI-style local servers, no API key needed | ✅ Done |
+| **M14: Listen and correct** | Transcribe page audio/video (Whisper in the browser or a speech server); exact text corrections with review and undo | ✅ Done (real Whisper download not yet tested here) |
+| **M15: Browser control** | Keys, go to a page, go back, wait | ✅ Done |
+| **M16: My rules** | Your own rules for every site or one site | ✅ Done |
+| **M17: Liquid glass redesign** | New panel, settings page and desktop look; light/dark/reduce transparency | ✅ Done |
 
 ### Phase 2: Hepi Desktop
 | Milestone | Deliverable | Status |

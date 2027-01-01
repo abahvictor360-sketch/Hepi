@@ -26,6 +26,35 @@ Get an API key at [console.anthropic.com](https://console.anthropic.com) → API
 5. Before a final submit, Hepi shows everything it filled in for review. Nothing is submitted until you press **Approve**.
 6. Press **Stop** or **Esc** at any time.
 
+### Local models (no API key)
+In settings, under **Getting started**, choose **Local model** instead of Claude. Hepi then works with an AI running on your own computer, free and offline:
+
+1. Install [Ollama](https://ollama.com) (or LM Studio, llama.cpp or Jan, which use the OpenAI-style address).
+2. Download a model that can use tools, for example `ollama pull qwen3:8b`.
+3. Press **Find my models**, pick it, then **Test connection**.
+
+Local models are slower and make more mistakes on hard pages than Claude; the safety rules are the same. Tick **This model can see screenshots** only for vision models (for example qwen2.5-vl or gemma3). If Ollama refuses the extension, start it with `OLLAMA_ORIGINS=chrome-extension://*`.
+
+### Listening and transcribing
+Hepi can pay attention to audio and video on a page. Say "Transcribe the recording into the Transcript box", press **Transcribe audio**, or right-click a player and choose **Transcribe with Hepi**. It downloads the recording (or records it while it plays) and turns speech into text:
+
+- **In this browser** (default): a Whisper model runs inside Chrome. It downloads once (about 80 to 250 MB, your choice of size in **Listening**) and then works offline. Audio never leaves your computer.
+- **Speech server**: any OpenAI-style `/audio/transcriptions` address, for example a local faster-whisper server.
+
+Hepi never transcribes audio CAPTCHAs; it hands those to you.
+
+### Fixing text that's already there
+Ask "Fix the mistakes in my answer", press **Fix my writing**, or right-click a text box and choose **Fix my writing with Hepi**. Hepi reads the text and proposes small, exact corrections, shown as crossed-out and new words with a reason. Press **Approve changes** or **Keep my text**. Changes keep the box's formatting, and you can undo them with Ctrl+Z.
+
+### Moving around
+Hepi can press keys (Enter, Tab, Escape, arrows), open another page, go back and wait for slow pages. Opening a page on a different site, or pressing Enter where it would send a form, asks you first.
+
+### My rules
+In settings, under **My rules**, tell Hepi how you want it to work ("Always write in British English", "Never tick marketing boxes"), for every site or for one site. Hepi follows them on every task and in Guide me. Your rules can't switch off its safety rules.
+
+### Look
+Hepi follows your system's light or dark setting; choose **Light** or **Dark** under **Control → Appearance** to fix it. The panel is a frosted-glass sheet that stays readable over any page. Turn on **Reduce transparency** for a solid panel (Hepi also does this automatically when your system asks for less transparency or more contrast).
+
 ### My documents
 In settings, under **My documents**, add your CV, resume, cover letter or certificates (PDF, Word .docx or .txt, up to 10 MB). Hepi reads their text to answer questions, and when a form has an upload field ("Upload your CV") it attaches the right document for you. Word and text files are read in your browser; a PDF is sent to Claude once to read its text. Your first CV or resume also fills **Your CV** in the profile if that's empty.
 
@@ -94,4 +123,6 @@ src/
 - Calendar-style date pickers that don't use a real date field, and drag-and-drop-only upload areas, may need your help.
 - Site notes are read for the site the task starts on.
 - If Chrome restarts the background worker in the middle of a task (rare), the task stops and you can start it again.
+- The in-browser Whisper download comes from huggingface.co; it's tested with a fake speech server here, not the real model download.
+- Local models need tool calling; very small models (under about 7B) often get lost on long forms.
 - Not tested yet against a live Claude API key in this repository's test suite (the e2e test uses a scripted fake).

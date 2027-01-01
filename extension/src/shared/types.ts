@@ -48,6 +48,9 @@ export interface Settings {
   // The user's own instructions for Hepi.
   userRules: string;
   siteRules: Record<string, string>; // host → rules for that site
+  // Look of the panel.
+  theme: "system" | "light" | "dark";
+  reduceTransparency: boolean;
 }
 
 export type DocumentKind = "cv" | "resume" | "cover_letter" | "certificate" | "other";
@@ -92,6 +95,8 @@ export const DEFAULT_SETTINGS: Settings = {
   speechLanguage: "",
   userRules: "",
   siteRules: {},
+  theme: "system",
+  reduceTransparency: false,
 };
 
 export const SPEECH_MODELS = [

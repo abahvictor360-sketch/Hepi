@@ -229,7 +229,7 @@ try {
     await embedPage.screenshot({ path: `${shots}/8-embedded.png` });
     const lastTask = [...claude.requests].reverse().find((r) => !r.body.output_config?.format);
     assert.match(lastTask.body.messages[0].content[0].text, /<site_notes site="127\.0\.0\.1:\d+">\n- Country is a searchable dropdown/);
-    await ep.locator("button", { hasText: "Stop" }).first().click();
+    await ep.getByRole("button", { name: /^Stop Hepi/ }).click();
     await embedPage.close();
     step("filled a form embedded from another site, using the site note saved earlier");
   }

@@ -261,6 +261,20 @@
           <label class="choice"><input type="radio" name="mode" value="confirm" /> <span><strong>Confirm</strong> (recommended): Hepi fills fields and moves between steps, and asks before other clicks.</span></label>
           <label class="choice"><input type="radio" name="mode" value="auto" /> <span><strong>Auto</strong>: Hepi works on its own, but still asks before submitting, paying, deleting, sending or agreeing to terms.</span></label>
         </fieldset>
+        <fieldset class="field">
+          <legend>Appearance</legend>
+          <div class="grid">
+            <div class="field">
+              <label for="theme">Theme</label>
+              <select id="theme">
+                <option value="system">Same as my computer</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+          </div>
+          <label class="choice"><input type="checkbox" id="reduceTransparency" /> <span>Reduce transparency: make the Hepi panel solid instead of see-through glass.</span></label>
+        </fieldset>
         <div class="field">
           <label for="disabledSites">Sites where Hepi stays hidden <span class="opt">(one per line, e.g. mybank.com)</span></label>
           <textarea id="disabledSites" rows="3"></textarea>

@@ -63,6 +63,8 @@ async function load() {
   document.querySelectorAll<HTMLInputElement>('input[name="mode"]').forEach((r) => (r.checked = r.value === settings.mode));
   $<HTMLTextAreaElement>("disabledSites").value = settings.disabledSites.join("\n");
   $<HTMLSelectElement>("guideInterval").value = String(settings.guideIntervalSec);
+  $<HTMLSelectElement>("theme").value = settings.theme;
+  $("reduceTransparency").checked = settings.reduceTransparency;
   $<HTMLSelectElement>("docKind").innerHTML = DOCUMENT_KINDS.map((k) => `<option value="${k.id}">${k.name}</option>`).join("");
 
   const profile = await getProfile();
@@ -484,7 +486,8 @@ $("saveControl").onclick = async () => {
     .map((s) => s.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
     .filter(Boolean);
   const guideIntervalSec = Number($<HTMLSelectElement>("guideInterval").value) || 30;
-  await saveSettings({ mode, disabledSites, guideIntervalSec });
+  const theme = $<HTMLSelectElement>("theme").value as Settings["theme"];
+  await saveSettings({ mode, disabledSites, guideIntervalSec, theme, reduceTransparency: $("reduceTransparency").checked });
   status("controlStatus", "Saved. Reload open pages for site changes to apply.", "ok");
 };
 
@@ -525,3 +528,29 @@ function toBase64(file: File): Promise<string> {
 }
 
 void load();
+
+// ---------- Look ----------
+
+function applyTheme(theme: Settings["theme"]) {
+  const mq = matchMedia("(prefers-color-scheme: dark)");
+  const set = () => (document.documentElement.dataset.theme = theme === "dark" || (theme === "system" && mq.matches) ? "dark" : "light");
+  set();
+  mq.onchange = theme === "system" ? set : null;
+}
+void getSettings().then((s) => applyTheme(s.theme));
+chrome.storage.onChanged.addListener((c) => {
+  if (c.settings?.newValue) applyTheme((c.settings.newValue as Settings).theme ?? "system");
+});
+
+// Mark the section being read in the side menu.
+const navLinks = new Map(Array.from(document.querySelectorAll<HTMLAnchorElement>("nav a")).map((a) => [a.hash.slice(1), a]));
+const seen = new IntersectionObserver(
+  (entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      navLinks.forEach((a, id) => (id === e.target.id ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")));
+    }
+  },
+  { rootMargin: "-100px 0px -60% 0px" },
+);
+document.querySelectorAll("main section").forEach((s) => seen.observe(s));

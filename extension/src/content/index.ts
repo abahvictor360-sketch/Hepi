@@ -44,7 +44,20 @@ async function main() {
     }
   };
 
-  const ensurePanel = () => (panel ??= new Panel(send));
+  type Look = { theme?: "system" | "light" | "dark"; reduceTransparency?: boolean };
+  let look: Look = (settings as Look | undefined) ?? {};
+  const ensurePanel = () => {
+    if (!panel) {
+      panel = new Panel(send);
+      panel.setAppearance(look.theme ?? "system", Boolean(look.reduceTransparency));
+    }
+    return panel;
+  };
+  chrome.storage.onChanged.addListener((changes) => {
+    if (!changes.settings) return;
+    look = (changes.settings.newValue as Look | undefined) ?? {};
+    panel?.setAppearance(look.theme ?? "system", Boolean(look.reduceTransparency));
+  });
   const highlight = (el: HTMLElement | null, label: string) => {
     if (isTop) ensurePanel().highlight(el, label);
     else if (el || ring) (ring ??= new Ring()).highlight(el, label);
