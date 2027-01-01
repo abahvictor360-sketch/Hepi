@@ -1,0 +1,180 @@
+package app.hepi.android
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Intent
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import app.hepi.core.DeviceAction
+import app.hepi.core.Screen
+import app.hepi.core.ScreenNode
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+/**
+ * Turns the app in front into a [Screen] (numbered elements) and carries out actions on it.
+ * Element ids are valid until the next read.
+ */
+class ScreenReader(private val service: AccessibilityService) {
+    private var nodes = mapOf<String, AccessibilityNodeInfo>()
+
+    fun read(): Screen {
+        val root = appWindowRoot() ?: return Screen("", "", "", emptyList()).also { nodes = emptyMap() }
+        val pkg = root.packageName?.toString().orEmpty()
+        val out = mutableListOf<ScreenNode>()
+        val map = mutableMapOf<String, AccessibilityNodeInfo>()
+        var title = ""
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 40 || out.size >= 400) return
+            if (!n.isVisibleToUser) return
+            val cls = n.className?.toString().orEmpty()
+            val text = n.text?.toString().orEmpty().trim()
+            val desc = n.contentDescription?.toString().orEmpty().trim()
+            val hint = n.hintText?.toString().orEmpty().trim()
+            val labelledBy = n.labeledBy?.text?.toString().orEmpty().trim()
+            val editable = n.isEditable
+            val interesting = n.isClickable || editable || n.isCheckable || n.isScrollable || text.isNotEmpty() || desc.isNotEmpty()
+            if (title.isEmpty() && n.isHeading && text.isNotEmpty()) title = text
+            if (interesting) {
+                val id = "n${out.size + 1}"
+                val label = when {
+                    editable -> labelledBy.ifEmpty { hint }.ifEmpty { desc }.ifEmpty { resourceName(n) }
+                    else -> text.ifEmpty { desc }.ifEmpty { labelledBy }.ifEmpty { resourceName(n) }
+                }
+                out += ScreenNode(
+                    id = id,
+                    role = roleOf(cls, n),
+                    label = label.take(300),
+                    text = if (editable && !n.isPassword) text else "",
+                    hint = hint,
+                    editable = editable,
+                    clickable = n.isClickable,
+                    checkable = n.isCheckable,
+                    checked = n.isChecked,
+                    scrollable = n.isScrollable,
+                    password = n.isPassword,
+                    enabled = n.isEnabled,
+                    focused = n.isFocused,
+                )
+                map[id] = n
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
+        }
+        walk(root, 0)
+        nodes = map
+        val app = runCatching { service.packageManager.getApplicationLabel(service.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+        return Screen(pkg, app, title.ifEmpty { root.paneTitle?.toString().orEmpty() }, out)
+    }
+
+    /** The app the person is using: the top application window that isn't Hepi's own panel. */
+    private fun appWindowRoot(): AccessibilityNodeInfo? {
+        val own = service.packageName
+        val windows = runCatching { service.windows }.getOrDefault(emptyList())
+        val app = windows
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM }
+            .sortedByDescending { it.layer }
+            .mapNotNull { it.root }
+            .firstOrNull { it.packageName?.toString() != own }
+        return app ?: service.rootInActiveWindow?.takeIf { it.packageName?.toString() != own }
+    }
+
+    private fun resourceName(n: AccessibilityNodeInfo) = n.viewIdResourceName?.substringAfterLast('/')?.replace('_', ' ').orEmpty()
+
+    private fun roleOf(cls: String, n: AccessibilityNodeInfo): String = when {
+        n.isEditable -> "text_field"
+        cls.endsWith("CheckBox") -> "checkbox"
+        cls.endsWith("Switch") || cls.endsWith("SwitchCompat") || cls.endsWith("ToggleButton") -> "switch"
+        cls.endsWith("RadioButton") -> "radio"
+        cls.endsWith("Button") || cls.endsWith("ImageButton") -> "button"
+        cls.endsWith("RecyclerView") || cls.endsWith("ListView") || cls.endsWith("ScrollView") || cls.endsWith("GridView") -> "list"
+        cls.endsWith("TabWidget") || cls.contains("Tab") -> "tab"
+        cls.endsWith("ImageView") -> if (n.isClickable) "button" else "image"
+        n.isClickable -> "button"
+        else -> "text"
+    }
+
+    /** Carries out an action. Throws with a plain-language reason if it can't. */
+    suspend fun perform(a: DeviceAction, hidePanel: suspend (Boolean) -> Unit): String = when (a) {
+        is DeviceAction.Tap -> {
+            val n = nodes[a.id] ?: error("That element isn't on the screen any more.")
+            val target = clickableSelfOrParent(n)
+            if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) "Tapped \"${label(n)}\"."
+            else {
+                // Some apps draw their own buttons: tap the middle of it like a finger would.
+                val r = Rect().also { n.getBoundsInScreen(it) }
+                hidePanel(true)
+                val ok = gesture(r.exactCenterX(), r.exactCenterY(), r.exactCenterX(), r.exactCenterY(), 60)
+                hidePanel(false)
+                if (ok) "Tapped \"${label(n)}\"." else error("Couldn't tap \"${label(n)}\".")
+            }
+        }
+        is DeviceAction.Type -> {
+            val n = nodes[a.id] ?: error("That text box isn't on the screen any more.")
+            if (n.isPassword) error("Hepi never types passwords.")
+            n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, a.text) }
+            if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) "Typed into \"${label(n)}\"." else error("That box didn't accept text.")
+        }
+        is DeviceAction.Scroll -> {
+            val n = a.id?.let { nodes[it] } ?: nodes.values.firstOrNull { it.isScrollable }
+            val act = if (a.down) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            if (n?.performAction(act) == true) "Scrolled ${if (a.down) "down" else "up"}."
+            else {
+                val dm = service.resources.displayMetrics
+                val x = dm.widthPixels / 2f
+                val (y1, y2) = if (a.down) dm.heightPixels * 0.7f to dm.heightPixels * 0.3f else dm.heightPixels * 0.3f to dm.heightPixels * 0.7f
+                hidePanel(true)
+                val ok = gesture(x, y1, x, y2, 350)
+                hidePanel(false)
+                if (ok) "Scrolled ${if (a.down) "down" else "up"}." else error("Couldn't scroll here.")
+            }
+        }
+        DeviceAction.Back -> if (service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) "Pressed Back." else error("Back didn't work.")
+        DeviceAction.Home -> if (service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)) "Went to the home screen." else error("Home didn't work.")
+        is DeviceAction.OpenApp -> openApp(a.name)
+    }
+
+    fun apps(): List<String> {
+        val pm = service.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(intent, 0).map { it.loadLabel(pm).toString() }.distinct().sorted()
+    }
+
+    private fun openApp(name: String): String {
+        val pm = service.packageManager
+        val wanted = name.trim().lowercase()
+        val all = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        val match = all.firstOrNull { it.loadLabel(pm).toString().lowercase() == wanted }
+            ?: all.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(wanted) }
+            ?: error("There's no app called \"$name\". Installed apps include: ${all.take(25).joinToString { it.loadLabel(pm) }}.")
+        val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName) ?: error("$name can't be opened directly.")
+        service.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return "Opened ${match.loadLabel(pm)}."
+    }
+
+    private fun clickableSelfOrParent(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var cur: AccessibilityNodeInfo? = n
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur.isClickable && cur.isEnabled) return cur
+            cur = cur.parent
+            depth++
+        }
+        return null
+    }
+
+    private fun label(n: AccessibilityNodeInfo) = (n.text ?: n.contentDescription ?: n.hintText ?: "").toString().take(50)
+
+    private suspend fun gesture(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long): Boolean = suspendCancellableCoroutine { cont ->
+        val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
+        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
+        val ok = service.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(d: GestureDescription?) { if (cont.isActive) cont.resume(true) }
+            override fun onCancelled(d: GestureDescription?) { if (cont.isActive) cont.resume(false) }
+        }, null)
+        if (!ok && cont.isActive) cont.resume(false)
+    }
+}

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:maxWidth="640dp"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <ImageView
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_hepi" />
+
+        <TextView style="@style/H1" android:text="@string/setup_title" />
+        <TextView style="@style/Lead" android:text="@string/setup_lead" />
+        <TextView android:id="@+id/status" style="@style/Status" />
+
+        <!-- 1. AI -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/H2" android:text="@string/step_ai" />
+            <TextView style="@style/Hint" android:text="@string/step_ai_hint" />
+            <TextView style="@style/Label" android:labelFor="@+id/key" android:text="@string/api_key" />
+            <EditText android:id="@+id/key" style="@style/Field" android:autofillHints="password" android:inputType="textPassword" />
+            <TextView style="@style/Label" android:labelFor="@+id/service" android:text="@string/service" />
+            <Spinner android:id="@+id/service" android:layout_width="match_parent" android:layout_height="48dp" />
+            <TextView android:id="@+id/urlLabel" style="@style/Label" android:labelFor="@+id/url" android:text="@string/server_url" />
+            <EditText android:id="@+id/url" style="@style/Field" android:hint="@string/server_url_hint" android:importantForAutofill="no" android:inputType="textUri" />
+            <TextView style="@style/Label" android:labelFor="@+id/model" android:text="@string/model" />
+            <EditText android:id="@+id/model" style="@style/Field" android:importantForAutofill="no" android:inputType="text" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <Button android:id="@+id/saveAi" style="@style/Primary" android:text="@string/save" />
+                <Button android:id="@+id/getKey" style="@style/Secondary" android:text="@string/get_key" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 2. Accessibility -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/H2" android:text="@string/step_access" />
+            <TextView style="@style/Hint" android:text="@string/step_access_hint" />
+            <Button android:id="@+id/turnOn" style="@style/Primary" android:text="@string/turn_on" />
+            <TextView style="@style/Hint" android:text="@string/restricted_note" />
+        </LinearLayout>
+
+        <!-- 3. Voice -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/H2" android:text="@string/step_voice" />
+            <TextView style="@style/Hint" android:text="@string/step_voice_hint" />
+            <Button android:id="@+id/allowMic" style="@style/Secondary" android:text="@string/allow_mic" />
+        </LinearLayout>
+
+        <!-- 4. About you, rules and control -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/H2" android:text="@string/step_you" />
+            <TextView style="@style/Hint" android:text="@string/step_you_hint" />
+            <TextView style="@style/Label" android:labelFor="@+id/name" android:text="@string/full_name" />
+            <EditText android:id="@+id/name" style="@style/Field" android:autofillHints="name" android:inputType="textPersonName" />
+            <TextView style="@style/Label" android:labelFor="@+id/email" android:text="@string/email" />
+            <EditText android:id="@+id/email" style="@style/Field" android:autofillHints="emailAddress" android:inputType="textEmailAddress" />
+            <TextView style="@style/Label" android:labelFor="@+id/phone" android:text="@string/phone" />
+            <EditText android:id="@+id/phone" style="@style/Field" android:autofillHints="phone" android:inputType="phone" />
+            <TextView style="@style/Label" android:labelFor="@+id/notes" android:text="@string/notes" />
+            <EditText android:id="@+id/notes" style="@style/Field" android:importantForAutofill="no" android:inputType="textMultiLine" android:minLines="2" />
+            <TextView style="@style/Label" android:labelFor="@+id/rules" android:text="@string/rules" />
+            <EditText android:id="@+id/rules" style="@style/Field" android:hint="@string/rules_hint" android:importantForAutofill="no" android:inputType="textMultiLine" android:minLines="2" />
+            <TextView style="@style/Label" android:text="@string/mode" />
+            <RadioGroup android:id="@+id/mode" android:layout_width="match_parent" android:layout_height="wrap_content">
+                <RadioButton android:id="@+id/modeWatch" style="@style/Choice" android:text="@string/mode_watch" />
+                <RadioButton android:id="@+id/modeConfirm" style="@style/Choice" android:text="@string/mode_confirm" />
+                <RadioButton android:id="@+id/modeAuto" style="@style/Choice" android:text="@string/mode_auto" />
+            </RadioGroup>
+            <Button android:id="@+id/saveYou" style="@style/Primary" android:text="@string/save" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

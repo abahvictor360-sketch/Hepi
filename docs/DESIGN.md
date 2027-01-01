@@ -479,7 +479,10 @@ hepi/
 | **M17: Liquid glass redesign** | New panel, settings page and desktop look; light/dark/reduce transparency | ✅ Done |
 | **M18: More AIs** | One-click offline model catalogue; OpenAI, Gemini, OpenRouter, Groq, Mistral, DeepSeek, xAI Grok and custom services; paste-a-key setup | ✅ Done |
 | **M19: Guided setup** | Step-by-step onboarding; settings one section at a time | ✅ Done |
-| **M20: Android** | Firefox for Android build, then a Hepi Android app (see `docs/ANDROID.md`) | ⬜ Planned |
+| **M20: Android** | Hepi Android app: bubble over every app, accessibility reading and acting, approvals (`android/`); Firefox for Android build later | 🟡 App built and tested off-device; Firefox build planned |
+| **M21: Read and research** | Read whole pages by scrolling, detailed summaries and grounded answers, deep research in background tabs with cited sources | ✅ Done |
+| **M22: Voice** | Natural writing voice, "Make it sound natural", mic dictation in the chat box | ✅ Done |
+| **M23: Works with the desktop app** | Native messaging link, hand tasks outside the browser to the app, share setup | ✅ Done |
 
 ### Phase 2: Hepi Desktop
 | Milestone | Deliverable | Status |
@@ -487,7 +490,8 @@ hepi/
 | **D1: Shell** | Always-on-top bubble and panel, tray, hotkeys, settings with encrypted key | ✅ Done |
 | **D2: See and act** | Screenshots, computer-use toolset, Windows and Linux input, approvals with close-ups | ✅ Done (Linux tested automatically; Windows needs a real-PC test) |
 | **D3: Guide me** | Whole-screen Guide me | ✅ Done |
-| **D4: Bridge** | Share profile/answers with the extension | 🟡 Import from export file; live link next |
+| **D4: Bridge** | Share profile/answers with the extension | ✅ Live link (native messaging): hand tasks over, share profile and key with confirmation |
+| **D7: Pop-up and helped setup** | Pops up when a browser without Hepi opens; "Let Hepi do the clicks" for Load unpacked | ✅ Done |
 | **D6: Browser extension included** | Installer bundles the extension; desktop app helps add it to Chrome, Edge, Brave (store prompt once published, guided Load unpacked until then) | ✅ Done (store route needs the store listing) |
 | **D5: macOS input, installers** | macOS mouse/keyboard; signed installers | ⬜ Not started (unsigned Windows build works) |
 

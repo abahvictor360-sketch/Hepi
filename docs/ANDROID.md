@@ -1,6 +1,6 @@
 # Hepi on Android tablets: how it can work
 
-> Status: plan. Nothing here is built yet.
+> Status: the Hepi Android app (option 2) is built: see [../android/README.md](../android/README.md) and the Google Play guide in [ANDROID_PLAY.md](ANDROID_PLAY.md). The Firefox build (option 1) is still a plan.
 
 An Android tablet can get Hepi in two ways. They can ship one after the other.
 

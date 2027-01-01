@@ -56,6 +56,21 @@ In settings, under **Getting started**, choose **Free offline model**. Hepi then
 
 Offline models are slower and make more mistakes on hard pages than Claude; the safety rules are the same. If Ollama refuses the extension, start it with `OLLAMA_ORIGINS=chrome-extension://*`.
 
+### Reading a whole page, and answering from it
+Press **Summarise page** (or right-click and choose **Summarise this page with Hepi**). Hepi scrolls through the whole page so parts that load as you scroll appear, reads the headings, paragraphs, lists and tables, then puts the page back where you were. You get the gist first, then the key points (names, numbers, dates, conditions), then what it means for you. Ask follow-up questions ("What's the deadline?", "Does it mention refunds?") and Hepi answers from what it read, quoting the page where it helps, and tells you when the page doesn't say. Answers show headings, lists and links, and long ones have a **Copy** button.
+
+### Deep research
+Press **Research a topic**, or ask "Research the best solar pumps for a small farm". Hepi plans a few searches, reads the most relevant pages in **background tabs** (it never changes your page, and closes them afterwards), cross-checks facts, and writes a report: a short answer first, findings by theme with numbered citations like [1], and a **Sources** list with links. It only cites pages it actually read. Limits per task: 8 searches and 15 pages (3 and 5 with an offline model). Choose the search engine under **Control** (DuckDuckGo by default, Bing, Google, or any address with `%s` such as your own SearXNG). If a search engine shows a CAPTCHA, Hepi tells you instead of solving it.
+
+### A natural voice
+Hepi writes like a thoughtful person: plain words, contractions, a mix of short and long sentences, no stock phrases ("Certainly!", "delve", "I hope this helps"). Answers it types into forms follow your profile's tone. To rewrite something you've written, right-click the box and choose **Make it sound natural with Hepi**: you see the changes and approve them.
+
+### Talk to Hepi
+Press the **microphone** in the chat box and speak; press it again to stop (it stops by itself after 2 minutes). Your words appear in the box for you to check and send. The first time, a small page asks for the microphone. Speech is turned into text by the same engine as **Listening** (in the browser, or your speech server).
+
+### With the Hepi desktop app
+Hepi works on its own in the browser. If the Hepi app is installed on the computer, Hepi can hand it jobs outside the browser ("save the invoice to my Documents folder", "open Excel"): it asks you first, the app shows what it does, and Hepi carries on with its report. Check the connection under **Hepi app** in settings, where you can also copy your profile and Claude key from the app (the app asks you to confirm).
+
 ### Listening and transcribing
 Hepi can pay attention to audio and video on a page. Say "Transcribe the recording into the Transcript box", press **Transcribe audio**, or right-click a player and choose **Transcribe with Hepi**. It downloads the recording (or records it while it plays) and turns speech into text:
 
@@ -108,9 +123,10 @@ When Hepi learns something about how a website works ("Country is a searchable d
 npm run watch      # rebuild on change, then press reload on chrome://extensions
 npm run typecheck  # TypeScript
 npm test           # unit tests (page reading, actions, safety rules, motion)
-npm run e2e        # end-to-end: loads the extension in Chromium and fills a 3-page
-                   # job application against a scripted fake Claude API (no cost)
-npm run package    # build and zip to release/hepi-<version>.zip (for sharing or a store upload)
+npm run e2e        # end-to-end in Chromium with fake AIs (no cost): forms, local models and
+                   # services, guided setup, reading and research, the mic, the desktop app link
+npm run package    # build and zip to release/: hepi-<version>.zip (Load unpacked) and
+                   # hepi-<version>-store.zip (for the stores, see ../docs/STORES.md)
 ```
 
 The end-to-end test also runs an axe accessibility scan (WCAG 2.2 AA) on the panel in light and dark mode and on the settings page, and saves screenshots to `test-results/`.
@@ -146,4 +162,6 @@ src/
 - If Chrome restarts the background worker in the middle of a task (rare), the task stops and you can start it again.
 - The in-browser Whisper download comes from huggingface.co; it's tested with a fake speech server here, not the real model download.
 - Local models need tool calling; very small models (under about 7B) often get lost on long forms.
+- Research reads web pages, not PDFs, and search engines may show a CAPTCHA to frequent searches (Hepi then says so).
+- The microphone is tested with Chromium's fake audio device and a fake speech server, not a real voice.
 - Not tested yet against a live Claude API key in this repository's test suite (the e2e test uses a scripted fake).

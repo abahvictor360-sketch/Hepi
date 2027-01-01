@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hepi</string>
+    <string name="service_label">Hepi assistant</string>
+    <string name="service_summary">Hepi reads the screen and taps or types for you, only while a task you started is running.</string>
+    <string name="service_description">Hepi uses this to do the tasks you ask for. While a task runs, it reads the text and buttons of the app in front of you and taps, types and scrolls there. What it reads goes to the AI service you chose, only to decide the next step. Hepi never reads or types passwords or payment details, and it asks you before sending, paying, buying, deleting or agreeing to anything.</string>
+
+    <string name="disclosure_title">How Hepi uses Accessibility</string>
+    <string name="disclosure_body">Hepi uses Android\'s Accessibility Service to do the tasks you ask for.\n\n• What it reads: while a task is running, or when you ask about the screen, Hepi reads the text and buttons of the app in front of you.\n\n• What it does: it taps, types and scrolls in that app for you, and shows you each step.\n\n• Where it goes: what Hepi reads is sent to the AI service you chose in settings (for example Claude), only to decide the next step. Hepi doesn\'t store it, sell it or use it for anything else.\n\n• What it never does: read or type passwords, sign-in codes or payment details, solve CAPTCHAs, or change its own permissions. It asks you before sending, paying, buying, deleting, installing or agreeing to anything.\n\nYou can turn this off at any time in Android\'s Accessibility settings.</string>
+    <string name="disclosure_agree">Agree and open settings</string>
+    <string name="disclosure_decline">No thanks</string>
+
+    <string name="setup_title">Set up Hepi</string>
+    <string name="setup_lead">Hepi floats over your apps, reads the screen and taps or types for you. It asks before anything important.</string>
+    <string name="step_ai">1. Choose your AI</string>
+    <string name="step_ai_hint">Paste a key from your AI service. Hepi spots which service it belongs to.</string>
+    <string name="service">Service</string>
+    <string name="api_key">Key</string>
+    <string name="model">Model (optional)</string>
+    <string name="server_url">Server address</string>
+    <string name="server_url_hint">http://192.168.1.20:11434/v1</string>
+    <string name="save">Save</string>
+    <string name="get_key">Get a key</string>
+    <string name="step_access">2. Let Hepi read the screen and act</string>
+    <string name="step_access_hint">Turn on \"Hepi assistant\" in Accessibility. This also shows Hepi\'s floating bubble.</string>
+    <string name="turn_on">Turn on</string>
+    <string name="step_voice">3. Talk to Hepi (optional)</string>
+    <string name="step_voice_hint">Allow the microphone to type by voice. Hepi only listens while the mic button is on.</string>
+    <string name="allow_mic">Allow the microphone</string>
+    <string name="step_you">4. About you (optional)</string>
+    <string name="step_you_hint">Hepi uses this when it fills in forms for you. It stays on this device.</string>
+    <string name="full_name">Full name</string>
+    <string name="email">Email</string>
+    <string name="phone">Phone</string>
+    <string name="notes">Anything else Hepi should know</string>
+    <string name="rules">My rules for Hepi</string>
+    <string name="rules_hint">For example: Always write in British English.</string>
+    <string name="mode">Control mode</string>
+    <string name="mode_watch">Watch: only reads and explains</string>
+    <string name="mode_confirm">Confirm: asks before each tap (recommended)</string>
+    <string name="mode_auto">Auto: asks only before important steps</string>
+    <string name="saved">Saved</string>
+    <string name="status_on">Hepi is on. Look for the H bubble on any screen.</string>
+    <string name="status_off">Hepi is off. Turn it on in step 2.</string>
+    <string name="restricted_note">If the switch is greyed out: open Hepi\'s App info, tap ⋮, then \"Allow restricted settings\". Android asks for this for apps installed outside Google Play.</string>
+</resources>
