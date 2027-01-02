@@ -454,7 +454,8 @@ app.addEventListener("submit", (e) => {
 app.addEventListener("change", (e) => {
   const t = e.target as HTMLSelectElement;
   if (t.id === "mode") hepi.send({ type: "setMode", mode: t.value as ControlMode });
-  if (t.dataset.appStatus) void hepi.updateApplication(t.dataset.appStatus, { status: t.value as AppStatus }).then(renderSettings);
+  // Saved at once; the list redraws next time settings open, so nothing half-typed is lost.
+  if (t.dataset.appStatus) void hepi.updateApplication(t.dataset.appStatus, { status: t.value as AppStatus });
   if (t.dataset.appNotes) void hepi.updateApplication(t.dataset.appNotes, { notes: (t as unknown as HTMLTextAreaElement).value });
 });
 

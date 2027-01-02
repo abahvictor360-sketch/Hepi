@@ -323,6 +323,8 @@ function saveApps(list: typeof store.applications) {
   checkFollowUps();
 }
 
+let lastNotice: Notification | null = null;
+
 /** Opens Hepi on its settings, at the job applications. */
 function showApplications() {
   setOpen(true);
@@ -344,6 +346,8 @@ function checkFollowUps() {
     body: `${due} job application${due === 1 ? " has" : "s have"} had no news for a week. Hepi can draft short follow-up emails for you to send.`,
   });
   n.on("click", showApplications);
+  // Keep a reference: a notification that's garbage-collected loses its click handler.
+  lastNotice = n;
   n.show();
 }
 
@@ -481,6 +485,7 @@ function registerIpc() {
     if (pick.canceled || !pick.filePaths[0]) return { ok: false, message: "" };
     try {
       const r = store.importExtensionExport(readFileSync(pick.filePaths[0], "utf8"));
+      checkFollowUps();
       const extra = [r.answers ? `${r.answers} saved answer${r.answers === 1 ? "" : "s"}` : "", r.applications ? `${r.applications} application${r.applications === 1 ? "" : "s"}` : ""].filter(Boolean);
       return { ok: true, message: `Imported your profile${extra.length ? ` and ${extra.join(" and ")}` : ""}.` };
     } catch (e) {

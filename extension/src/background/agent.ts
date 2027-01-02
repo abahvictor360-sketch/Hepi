@@ -7,7 +7,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { neutralize, snapshotToText } from "../shared/format";
 import { checkAction, findInjection } from "../shared/safety";
 import { addSpend, getSpend, money } from "../shared/budget";
-import { roleFromTitle, companyFromUrl, looksLikeJobApplication, newApplication, upsert } from "../shared/applications";
+import { isSendLabel, roleFromTitle, companyFromUrl, looksLikeJobApplication, newApplication, upsert } from "../shared/applications";
 import { appendLog, getApplications, setApplications, getDocuments, setDocuments, getProfile, getRecipes, getSavedAnswers, getSettings, getSiteNotes, saveAnswer, setRecipes, setSiteNotes } from "../shared/storage";
 import { lockedMessage, planState, useTask } from "./plan";
 import { findRecipe, goalKey, matchElement, recordStep, replayInput, saveRecipe, worthKeeping, type Recipe, type RecipeStep } from "../shared/memory";
@@ -95,7 +95,6 @@ export class Task {
     this.waiter?.resolve({ approved: false, answer: "" });
     this.waiter = null;
     this.update({ status: "stopped", needsYou: null, thinking: "" });
-    void this.trackSent().catch(() => {}); // a send that already went through still counts
     void page.act(this.tabId, { type: "clearHighlight" }).catch(() => {});
     void this.log("task", "Stopped by user");
   }
@@ -262,7 +261,6 @@ export class Task {
     } catch (e) {
       if (this.abort.signal.aborted || e instanceof Anthropic.APIUserAbortError) return;
       const message = friendlyError(e);
-      await this.trackSent().catch(() => {});
       await this.log("error", message);
       this.update({ status: "error", error: message, needsYou: null, thinking: "" });
       void page.act(this.tabId, { type: "clearHighlight" }).catch(() => {});
@@ -525,11 +523,14 @@ export class Task {
             return { result: err(use, "The user declined this action. Do not try it again. If the task can't continue, call finish.") };
           }
           await this.log("user", `Approved: ${verdict.reason}`);
-          // An approved send on a job application page: remember it for the tracker in case the AI doesn't.
-          if (verdict.important && action.type === "click" && looksLikeJobApplication(`${snap.title} ${snap.url} ${snap.elements.map((e) => e.label).join(" ").slice(0, 2000)}`)) {
-            this.sentApplication = { url: snap.url, title: snap.title };
-          }
         }
+        // An approved "Submit application" on a job application page: if it goes through, it's
+        // tracked even if the AI forgets to record it. Buttons that only open a form don't count.
+        const sending =
+          verdict.decision === "confirm" && verdict.important && action.type === "click" && isSendLabel(label) &&
+          looksLikeJobApplication(`${snap.title} ${snap.url} ${snap.elements.map((e) => e.label).join(" ").slice(0, 2000)}`)
+            ? { url: snap.url, title: snap.title }
+            : null;
 
         this.setStep(step, "working");
         this.update({ thinking: stepLabel });
@@ -541,6 +542,7 @@ export class Task {
             const { frameId } = splitId(elId);
             if (frameId !== 0) this.navFrame = frameId;
             // The click loaded a new page: that's success.
+            if (sending) this.sentApplication = sending;
             this.setStep(step, "done", "Opened the next page");
             await this.log("action", `Clicked "${label}" and the page changed`);
             return { result: ok(use, `Clicked "${label}". A new page loaded.`), acted: true, pageChanged: true };
@@ -549,6 +551,7 @@ export class Task {
         }
         this.setStep(step, res.ok ? "done" : "failed", res.ok ? detail : res.message);
         await this.log("action", res.message);
+        if (res.ok && sending) this.sentApplication = sending;
         if (res.ok && (action.type === "fill" || action.type === "select")) {
           this.recordFill(label, action.type === "fill" ? action.text : action.option, action.type === "fill" && Boolean(input.ai_written));
         }
@@ -635,7 +638,7 @@ export class Task {
         const bytes = cvPdf(cv);
         const doc: StoredDocument = { id: `doc_${Date.now().toString(36)}`, name, kind: "cv", mime: "application/pdf", size: bytes.length, data: bytesToBase64(bytes), text, addedAt: Date.now(), madeByHepi: true };
         // A new version of the same CV replaces the old one.
-        await setDocuments([doc, ...docs.filter((d) => d.name !== name)]);
+        await setDocuments([doc, ...docs.filter((d) => !(d.madeByHepi && d.name === name))]);
         this.setStep(step, "done", `Saved to your documents: ${name}`);
         await this.log("task", `CV saved: ${name}`);
         return { result: ok(use, `Saved as document ${doc.id} ("${name}"). If there's a CV upload field, attach it with attach_document using document_id ${doc.id}.`) };

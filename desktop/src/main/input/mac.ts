@@ -1,4 +1,4 @@
-// macOS input through CoreGraphics events, driven by one long-lived JavaScript for Automation
+// macOS input through CoreGraphics events (text is pasted, then the clipboard restored), driven by one long-lived JavaScript for Automation
 // (osascript) process, so nothing needs installing. macOS only lets it work once the person allows
 // Hepi under System Settings > Privacy & Security > Accessibility; check() says so plainly.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
@@ -6,14 +6,27 @@ import type { Button, InputDriver, ScrollDir } from "./types";
 
 // Runs inside osascript. Reads one command per line, answers "ok", a value, or "err <message>".
 export const JXA = String.raw`
-ObjC.import('Foundation'); ObjC.import('CoreGraphics'); ObjC.import('ApplicationServices');
+ObjC.import('Foundation'); ObjC.import('CoreGraphics'); ObjC.import('ApplicationServices'); ObjC.import('AppKit');
 var stdin = $.NSFileHandle.fileHandleWithStandardInput;
 var stdout = $.NSFileHandle.fileHandleWithStandardOutput;
 function out(s) { stdout.writeData($(s + "\n").dataUsingEncoding($.NSUTF8StringEncoding)); }
 var pressed = false;
 var TAP = 0; // kCGHIDEventTap
-function post(e) { $.CGEventPost(TAP, e); }
-function here() { return $.CGEventGetLocation($.CGEventCreate(null)); }
+function post(e) { $.CGEventPost(TAP, e); $.CFRelease(e); }
+function here() { var e = $.CGEventCreate(null); var l = $.CGEventGetLocation(e); $.CFRelease(e); return l; }
+// Text goes in by pasting: it works for every character and keyboard layout. The clipboard is put back after.
+function paste(text) {
+  var pb = $.NSPasteboard.generalPasteboard;
+  var old = pb.stringForType($.NSPasteboardTypeString);
+  pb.clearContents;
+  pb.setStringForType($(text), $.NSPasteboardTypeString);
+  var flags = 0x100000;
+  var d = $.CGEventCreateKeyboardEvent(null, 9, true); $.CGEventSetFlags(d, flags); post(d);
+  var u = $.CGEventCreateKeyboardEvent(null, 9, false); $.CGEventSetFlags(u, flags); post(u);
+  delay(0.25);
+  pb.clearContents;
+  if (old && !old.isNil()) pb.setStringForType(old, $.NSPasteboardTypeString);
+}
 var DOWN = { left: 1, right: 3, middle: 25 }, UP = { left: 2, right: 4, middle: 26 }, BTN = { left: 0, right: 1, middle: 2 };
 function mouse(type, button, count, flags) {
   var at = here();
@@ -47,7 +60,7 @@ function handle(line) {
     case 'text': {
       var data = $.NSData.alloc.initWithBase64EncodedStringOptions(p[1], 0);
       var text = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding).js;
-      Application('System Events').keystroke(text);
+      paste(text);
       return 'ok';
     }
     case 'sleep': delay(Number(p[1]) / 1000); return 'ok';

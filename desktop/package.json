@@ -58,7 +58,6 @@
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
       "extendInfo": {
-        "NSAppleEventsUsageDescription": "Hepi types text for you in the apps you ask it to use.",
         "NSScreenCaptureUsageDescription": "Hepi looks at your screen to explain it and to do the tasks you ask for."
       }
     },

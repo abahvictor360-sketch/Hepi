@@ -64,7 +64,7 @@ Always, in every mode:
 When Hepi sends a job application for you, it adds it to **Job applications** in settings. You can add your own, set each one's status, keep notes, and save the list as a spreadsheet (CSV). After a week with no news, an application is marked **Follow up**. **Import from Hepi for your browser** brings in the applications tracked in your browser too, and the same job only appears once. The list stays on this computer.
 
 ### On a Mac
-Hepi can use the mouse and keyboard on a Mac too. The first time, macOS asks you to allow it: open **System Settings > Privacy & Security > Accessibility**, turn on Hepi, then restart Hepi. Screen Recording needs the same kind of OK so Hepi can see the screen. To type, Hepi uses macOS's System Events, and macOS may ask you once to allow that. On a Mac Hepi uses Cmd shortcuts (Cmd+C, Cmd+Tab).
+Hepi can use the mouse and keyboard on a Mac too. The first time, macOS asks you to allow it: open **System Settings > Privacy & Security > Accessibility**, turn on Hepi, then restart Hepi. Screen Recording needs the same kind of OK so Hepi can see the screen. To type, Hepi pastes the text and then puts your clipboard back, so accents and symbols like ₦ come out right. On a Mac Hepi uses Cmd shortcuts (Cmd+C, Cmd+Tab).
 
 **Follow-ups.** When a job application has had no news for a week, the tray icon says so and you get a notification (at most once a day). **Draft follow-ups** in settings writes short emails for you to send yourself.
 

@@ -129,7 +129,21 @@ function width(s: string, size: number, bold: boolean): number {
 function wrap(s: string, size: number, bold: boolean, max: number): string[] {
   const lines: string[] = [];
   let line = "";
-  for (const word of s.split(/\s+/).filter(Boolean)) {
+  // A word wider than the line (a long web address) is split across lines.
+  const words = s.split(/\s+/).filter(Boolean).flatMap((w) => {
+    if (width(w, size, bold) <= max) return [w];
+    const parts: string[] = [];
+    let part = "";
+    for (const ch of w) {
+      if (part && width(part + ch, size, bold) > max) {
+        parts.push(part);
+        part = "";
+      }
+      part += ch;
+    }
+    return part ? [...parts, part] : parts;
+  });
+  for (const word of words) {
     const next = line ? `${line} ${word}` : word;
     if (width(next, size, bold) <= max || !line) line = next;
     else {
@@ -202,6 +216,7 @@ export function cvPdf(cv: Cv): Uint8Array {
       const datesW = dates ? width(dates, 9.5, false) : 0;
       const head = wrap(winAnsi(e.heading), 10.5, true, TEXT_W - datesW - 12);
       head.forEach((l, i) => {
+        room(10.5 * 1.35);
         y -= 10.5 * 1.35;
         text(l, M, 10.5, true);
         if (i === 0 && dates) text(dates, PAGE_W - M - datesW, 9.5, false, true);

@@ -564,6 +564,15 @@ class ApplicationsTest {
         assertEquals("No applications need a follow-up right now.", Applications.draftFollowUps(ai, emptyList(), ""))
     }
 
+    @Test fun applyButtonThatOnlyOpensTheFormIsNotTracked() = runTest {
+        val book = ListBook()
+        val posting = form.copy(nodes = listOf(ScreenNode("n1", "text", "Job description"), ScreenNode("n2", "button", "Apply", clickable = true)))
+        val device = FakeDevice(posting).apply { next = { form } }
+        val ai = ScriptedAi { turn, _ -> if (turn == 0) tools(use("tap", "element_id" to "n2")) else tools(use("finish", "summary" to "Opened the form.")) }
+        Agent("Apply", ai, device, FakeUi(), AgentContext("", "", { ControlMode.AUTO }), settle = 0, applications = book).run()
+        assertTrue(book.list.isEmpty())
+    }
+
     @Test fun listRules() {
         val now = System.currentTimeMillis()
         val a = Applications.new("Acme", "Developer", "https://acme.com/jobs/1", false, now - 8 * 86_400_000L)
@@ -584,6 +593,12 @@ class ApplicationsTest {
         assertEquals(Applications.Status.APPLIED, sent[0].status)
         assertEquals(now, sent[0].appliedAt)
         assertTrue(Applications.summary(listOf(saved)).contains("1 saved to apply to"))
+        assertTrue(Applications.isSendLabel("Submit application"))
+        assertFalse(Applications.isSendLabel("Easy Apply"))
+        assertFalse(Applications.isSendLabel("Delete"))
+        // A damaged entry is skipped; the rest of the list survives.
+        val json = Applications.toJson(listOf(a)).replaceFirst("[", "[{\"broken\":true},")
+        assertEquals(1, Applications.fromJson(json).size)
         assertTrue(Applications.fromJson("nope").isEmpty())
     }
 }

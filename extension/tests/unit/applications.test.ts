@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { companyFromUrl, followUpGoal, looksLikeJobPage, roleFromTitle, summary, counts, jobKey, looksLikeJobApplication, needsFollowUp, newApplication, toCsv, update, upsert } from "../../src/shared/applications";
+import { isSendLabel, companyFromUrl, followUpGoal, looksLikeJobPage, roleFromTitle, summary, counts, jobKey, looksLikeJobApplication, needsFollowUp, newApplication, toCsv, update, upsert } from "../../src/shared/applications";
 
 const DAY = 86_400_000;
 
@@ -72,5 +72,26 @@ describe("job application tracker", () => {
     expect(looksLikeJobPage("Senior Analyst", "Apply now", "https://acme.com/x")).toBe(true);
     expect(looksLikeJobPage("Recipes", "Jollof rice", "https://food.example/rice")).toBe(false);
     expect(roleFromTitle("Apply for Junior Developer | Acme Careers")).toBe("Junior Developer");
+  });
+
+  it("only counts buttons that really send an application", () => {
+    expect(isSendLabel("Submit application")).toBe(true);
+    expect(isSendLabel("Send")).toBe(true);
+    expect(isSendLabel("Apply now")).toBe(false);
+    expect(isSendLabel("Easy Apply")).toBe(false);
+    expect(isSendLabel("Delete")).toBe(false);
+  });
+
+  it("keeps different jobs apart on split-view job boards, and notes don't reset follow-ups", () => {
+    expect(jobKey("https://www.linkedin.com/jobs/search/?currentJobId=1&keywords=dev")).not.toBe(jobKey("https://www.linkedin.com/jobs/search/?currentJobId=2&keywords=dev"));
+    expect(jobKey("https://ng.indeed.com/jobs?q=dev&vjk=aa")).not.toBe(jobKey("https://ng.indeed.com/jobs?q=dev&vjk=bb"));
+    const now = Date.now();
+    const old = newApplication({ company: "A", now: now - 8 * DAY });
+    expect(needsFollowUp(update([old], old.id, { notes: "Recruiter: Tolu" }, now)[0], now)).toBe(true);
+  });
+
+  it("doesn't duplicate an application without a link", () => {
+    const a = newApplication({ company: "Acme", role: "Developer" });
+    expect(upsert([a], newApplication({ company: "ACME", role: "developer " }))).toHaveLength(1);
   });
 });

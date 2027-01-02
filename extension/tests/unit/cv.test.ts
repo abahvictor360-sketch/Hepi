@@ -56,6 +56,15 @@ describe("CVs", () => {
     expect(one).toContain("Customer support specialist — fintech");
   });
 
+  it("keeps long words and headings inside the page", () => {
+    const cv = buildCv({ ...aiWrote, sections: [{ title: "Links", entries: [{ heading: "Portfolio", subheading: "https://example.com/" + "a".repeat(300), dates: "", bullets: [] }] }] }, profile);
+    const pdf = String.fromCharCode(...cvPdf(cv));
+    // Every text position stays within the page width.
+    const xs = [...pdf.matchAll(/([\d.]+) [\d.]+ Td \(([^)]*)\)/g)].map((m) => Number(m[1]) + m[2].length * 0);
+    expect(Math.max(...xs)).toBeLessThan(595);
+    expect((pdf.match(/a{20,}/g) ?? []).length).toBeGreaterThan(1); // the long address was split
+  });
+
   it("writes text the PDF fonts can show, and tidy file names", () => {
     expect(winAnsi("Café ₦5,000 “ok” Ł")).toBe("Café NGN 5,000 \u0093ok\u0094 L");
     expect(cvFileName("Ada Obi", "Support / Lead", "Acme")).toBe("CV - Ada Obi - Support Lead at Acme.pdf");

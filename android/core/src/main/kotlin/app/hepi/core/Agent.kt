@@ -97,9 +97,6 @@ class Agent(
         val msg = "I'm stuck: the same step isn't working. Could you do this part, or tell me what to try instead?"
         ui.say(msg)
         msg
-    } finally {
-        // A send that already went through still counts, even if the task stopped or failed after it.
-        trackSent()
     }
 
     private class Stuck : Exception()
@@ -199,6 +196,8 @@ class Agent(
         if (applicationRecorded) return
         applicationRecorded = true
         val role = s.title.replace(Regex("^(apply( now)?( for)?|application( for)?)[:\\s-]*", RegexOption.IGNORE_CASE), "").trim()
+        // A screen title that's just the app's name says nothing about the job: leave it to the person.
+        if (role.isBlank() || role.equals(s.appName, ignoreCase = true)) return
         book.put(Applications.upsert(book.all(), Applications.new("", role, "${s.appName.ifBlank { s.packageName }} app", byHepi = true)))
         ui.step("Added to your applications", role.ifBlank { s.appName }, "done")
     }
@@ -340,13 +339,16 @@ class Agent(
                     ui.step(label, "You declined", "skipped")
                     return fail("The user declined this action. Don't try it again. If the task can't continue, call finish.")
                 }
-                if (v.important && action is DeviceAction.Tap && Applications.looksLikeApplication(screen)) sentOn = screen
             }
             Verdict.Allow -> Unit
         }
         ui.status(label)
         return try {
             val r = device.perform(action)
+            // An approved "Submit application" that went through: tracked even if the AI forgets.
+            if (action is DeviceAction.Tap && Safety.check(action, screen, ctx.mode()).let { it is Verdict.Confirm && it.important } &&
+                Applications.isSendLabel(screen.node(action.id)?.label.orEmpty()) && Applications.looksLikeApplication(screen)
+            ) sentOn = screen
             ui.step(label, if (action is DeviceAction.Type) action.text.take(80) else "", "done")
             ToolRun(Block.ToolResult(u.id, r), acted = true)
         } catch (e: CancellationException) {

@@ -46,7 +46,9 @@ object Applications {
     private fun same(a: Entry, b: Entry): Boolean {
         val norm = { s: String -> s.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "") }
         if (a.where.startsWith("http") && a.where == b.where) return true
-        return a.company.isNotBlank() && a.role.isNotBlank() && norm(a.company) == norm(b.company) && norm(a.role) == norm(b.role)
+        if (a.role.isBlank() || norm(a.role) != norm(b.role)) return false
+        // Same title and company, or (when Hepi couldn't see the company) the same title from the same app.
+        return if (a.company.isNotBlank() && b.company.isNotBlank()) norm(a.company) == norm(b.company) else a.where == b.where
     }
 
     /** Adds an entry, or refreshes the one for the same job (never overwriting what the person typed). */
@@ -63,7 +65,15 @@ object Applications {
     fun update(list: List<Entry>, id: String, status: Status? = null, notes: String? = null, now: Long = System.currentTimeMillis()) =
         list.map { if (it.id == id) it.copy(status = status ?: it.status, notes = notes?.take(2000) ?: it.notes, updatedAt = now) else it }
 
-    fun needsFollowUp(e: Entry, now: Long = System.currentTimeMillis()) = e.status == Status.APPLIED && now - maxOf(e.appliedAt, e.updatedAt) >= FOLLOW_UP_DAYS * DAY
+    /** Counted from the day it was sent: adding a note isn't news from the employer. */
+    fun needsFollowUp(e: Entry, now: Long = System.currentTimeMillis()) = e.status == Status.APPLIED && now - e.appliedAt >= FOLLOW_UP_DAYS * DAY
+
+    /** The button that sends an application ("Submit application", "Send"), not one that opens the form ("Apply"). */
+    fun isSendLabel(label: String): Boolean {
+        val l = label.replace(Regex("\\s+"), " ").trim().lowercase()
+        if (Regex("^(easy )?apply( now| for (this|the) (job|role|position))?$").matches(l)) return false
+        return Regex("\\b(submit|send)\\b|\\b(finish|complete)( (my|your))? application\\b|^finish$").containsMatchIn(l)
+    }
 
     fun summary(list: List<Entry>): String {
         if (list.isEmpty()) return "No applications yet. When Hepi sends one, it appears here."
@@ -120,14 +130,15 @@ object Applications {
 
     fun fromJson(text: String?): List<Entry> = runCatching {
         val a = JSONArray(text ?: "[]")
-        (0 until a.length()).map { i ->
+        // One damaged entry is skipped, never the whole list.
+        (0 until a.length()).mapNotNull { i -> runCatching {
             val o = a.getJSONObject(i)
             Entry(
                 o.getString("id"), o.optString("company"), o.optString("role"), o.optString("where"),
                 Status.entries.firstOrNull { it.id == o.optString("status") } ?: Status.APPLIED,
                 o.optLong("appliedAt"), o.optLong("updatedAt"), o.optString("notes"), o.optBoolean("byHepi"),
             )
-        }
+        }.getOrNull() }
     }.getOrDefault(emptyList())
 }
 
