@@ -1,6 +1,6 @@
 // Bundles the extension into dist/. Usage: node scripts/build.mjs [--watch]
 import * as esbuild from "esbuild";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const root = new URL("..", import.meta.url).pathname;
 const dist = `${root}dist`;
@@ -18,7 +18,18 @@ for (const f of ["ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep
   cpSync(`${root}node_modules/onnxruntime-web/dist/${f}`, `${dist}/ort/${f}`);
 }
 
-const common = { bundle: true, target: "chrome116", sourcemap: true, logLevel: "info", legalComments: "none" };
+// HEPI_TEST=1 makes a build for the automated tests only: its panel can be inspected from the page.
+// A marker file stops it from being packaged.
+const test = process.env.HEPI_TEST === "1";
+if (test) writeFileSync(`${dist}/.test-build`, "Test build: don't publish. Run npm run build.\n");
+// Hepi Pro: the public key and plan address come from ../licensing (empty key = the paywall can't turn on).
+const readPlanFile = (name) => (existsSync(`../licensing/${name}`) ? readFileSync(`../licensing/${name}`, "utf8").trim() : "");
+const planKey = process.env.HEPI_PLAN_PUBLIC_KEY ?? readPlanFile("public-key.txt");
+const planUrl = process.env.HEPI_PLAN_URL ?? readPlanFile("plan-url.txt");
+const common = {
+  bundle: true, target: "chrome116", sourcemap: true, logLevel: "info", legalComments: "none",
+  define: { __HEPI_TEST__: JSON.stringify(test), __HEPI_PLAN_KEY__: JSON.stringify(planKey), __HEPI_PLAN_URL__: JSON.stringify(planUrl) },
+};
 const builds = [
   { entryPoints: [`${root}src/background/index.ts`], outfile: `${dist}/background.js`, format: "esm" },
   { entryPoints: [`${root}src/content/index.ts`], outfile: `${dist}/content.js`, format: "iife" },

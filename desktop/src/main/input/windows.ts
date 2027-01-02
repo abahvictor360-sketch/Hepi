@@ -133,6 +133,8 @@ export class WindowsInput implements InputDriver {
       for (const w of this.waiting.splice(0)) w("err The input helper stopped.");
     });
     ps.on("error", (e) => {
+      // PowerShell couldn't start: forget it so the next command tries again with a clear error.
+      if (this.ps === ps) this.ps = null;
       this.failed = e.message;
       for (const w of this.waiting.splice(0)) w(`err ${e.message}`);
     });

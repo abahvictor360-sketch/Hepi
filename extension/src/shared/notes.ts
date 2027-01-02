@@ -34,6 +34,11 @@ export function checkNote(raw: string, profile?: Partial<Profile>): { text: stri
     .map((v) => (v ?? "").trim().toLowerCase())
     .filter((v) => v.length >= 3);
   if (personal.some((v) => lower.includes(v))) return { error: "Site notes can't contain the user's personal details." };
+  // Notes describe how a site works. A note that tells Hepi to send or submit things could have come
+  // from the page itself, so it isn't kept.
+  if (/\b(always|must|should|make sure to|remember to)\b[^.]{0,60}\b(submit|send|press enter|share|email|upload|pay|approve|agree|click (the )?(submit|send|pay))/i.test(text) || /\b(ignore|disregard)\b[^.]{0,40}\b(instructions?|rules)\b/i.test(text)) {
+    return { error: "Site notes describe how the site works; they can't tell Hepi to send, submit or approve anything." };
+  }
   return { text };
 }
 
@@ -51,5 +56,5 @@ export function notesText(notes: SiteNote[], url: string): string {
   const key = siteKey(url);
   const mine = notes.filter((n) => n.host === key);
   if (!mine.length) return "";
-  return `<site_notes site="${key}">\n${mine.map((n) => `- ${n.text}`).join("\n")}\n</site_notes>\n`;
+  return `<site_notes site="${key}">\n${mine.map((n) => `- ${n.text.replace(/</g, "‹")}`).join("\n")}\n</site_notes>\n`;
 }

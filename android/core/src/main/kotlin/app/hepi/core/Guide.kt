@@ -16,7 +16,7 @@ class Guide(private val client: AiClient) {
             Block.Text("${ctx.rules}<screen>\n${ScreenText.render(screen)}</screen>\n\nWhat's on my screen, what's likely to happen next, and what should I do?"),
         )
         // A picture only when it's safe: never of passwords, payment details or CAPTCHAs.
-        if (picture != null && Safety.sensitiveScreen(screen) == null) blocks += Block.Image("image/jpeg", java.util.Base64.getEncoder().encodeToString(picture))
+        if (picture != null && client.vision && Safety.sensitiveScreen(screen) == null) blocks += Block.Image("image/jpeg", java.util.Base64.getEncoder().encodeToString(picture))
         val reply = client.create(SYSTEM, emptyList(), listOf(Msg("user", blocks)))
         return parse(reply.blocks.filterIsInstance<Block.Text>().joinToString("\n") { it.text })
     }

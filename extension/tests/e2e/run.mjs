@@ -119,6 +119,12 @@ try {
   await panel.locator("button", { hasText: "Answer" }).click();
   step("answered Hepi's question");
 
+  // Confirm mode: attaching a saved document asks first (a page can read a file as soon as it's attached).
+  const attach = panel.locator(".card", { hasText: "Attach your document" });
+  await attach.waitFor({ timeout: 20000 });
+  await attach.locator("button", { hasText: "Approve" }).click();
+  step("approved attaching the saved CV");
+
 
   // Page 3: approval to tick the terms box.
   await panel.locator(".card", { hasText: "Agree to" }).waitFor({ timeout: 20000 });
@@ -206,8 +212,10 @@ try {
   }
   step("no axe accessibility violations in the panel (light and dark)");
 
-  // A form embedded from another site (cross-origin iframe).
-  {
+  // A form embedded from another site (cross-origin iframe). The first time, Hepi repeats the job
+  // application from memory (same site, same request): no AI call at all. Then, with memory off, the
+  // AI does it and gets the site note saved earlier.
+  async function fillEmbedded() {
     const embedPage = await context.newPage();
     const frameSrc = `${site.url.replace("127.0.0.1", "localhost")}/job/page1.html`;
     await embedPage.goto(`${site.url}/embed.html?src=${encodeURIComponent(frameSrc)}`);
@@ -226,6 +234,22 @@ try {
     assert.equal(fu.searchParams.get("name"), "Ada Obi");
     assert.equal(fu.searchParams.get("country"), "Nigeria");
     assert.equal(new URL(embedPage.url()).pathname, "/embed.html", "outer page stays put");
+    return { embedPage, ep };
+  }
+  {
+    const before = claude.requests.length;
+    const { embedPage, ep } = await fillEmbedded();
+    assert.equal(claude.requests.slice(before).filter((r) => !r.body.output_config?.format).length, 0, "page 1 repeated from memory without asking the AI");
+    await ep.getByRole("button", { name: /^Stop Hepi/ }).click().catch(() => {});
+    await embedPage.close();
+    step("repeated the job form from memory (embedded from another site) with no AI call");
+  }
+  await sw.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get("settings");
+    await chrome.storage.local.set({ settings: { ...(settings ?? {}), memory: false } });
+  });
+  {
+    const { embedPage, ep } = await fillEmbedded();
     await embedPage.screenshot({ path: `${shots}/8-embedded.png` });
     const lastTask = [...claude.requests].reverse().find((r) => !r.body.output_config?.format);
     assert.match(lastTask.body.messages[0].content[0].text, /<site_notes site="127\.0\.0\.1:\d+">\n- Country is a searchable dropdown/);

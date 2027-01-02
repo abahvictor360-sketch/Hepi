@@ -37,6 +37,8 @@ export interface PublicSettings {
   model: string;
   mode: ControlMode;
   guideIntervalSec: number;
+  /** Hepi asks before one task spends more than this (US dollars; 0 = no limit). */
+  taskBudgetUsd: number;
 }
 
 export type StepStatus = "working" | "done" | "failed" | "skipped" | "waiting";

@@ -14,6 +14,8 @@ export interface Settings {
   mode: ControlMode;
   guideIntervalSec: number;
   apiBaseUrl: string;
+  /** Hepi asks before a single task spends more than this (US dollars). */
+  taskBudgetUsd: number;
 }
 
 export interface LogEntry {
@@ -30,7 +32,7 @@ interface FileShape {
 }
 
 const DEFAULTS: FileShape = {
-  settings: { model: "claude-opus-5-5", mode: "confirm", guideIntervalSec: 30, apiBaseUrl: "", browserSetupDismissed: false },
+  settings: { model: "claude-opus-5-5", mode: "confirm", guideIntervalSec: 30, apiBaseUrl: "", browserSetupDismissed: false, taskBudgetUsd: 1 },
   profile: EMPTY_PROFILE,
   savedAnswers: [],
   log: [],
@@ -87,6 +89,7 @@ export class Store {
       model: s.model,
       mode: s.mode,
       guideIntervalSec: s.guideIntervalSec,
+      taskBudgetUsd: s.taskBudgetUsd ?? 1,
     };
   }
 

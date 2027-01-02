@@ -65,6 +65,7 @@ Always, in every mode:
 - Screenshots go only to Anthropic's API, with your own key. Nothing is stored on any Hepi server; there isn't one.
 - Your key is encrypted with your system's keychain (Windows DPAPI, macOS Keychain). On Linux without a keyring it's stored unencrypted in the settings file, and the settings view says so.
 - Settings, profile, saved answers and a 500-line activity log are in one file in your user folder (`%APPDATA%\hepi-desktop\hepi.json` on Windows). **Delete all Hepi data** in settings clears it.
+- **Spending limit:** Hepi asks before one task costs more than your limit ($1 by default; change it in settings under Control). It also stops if it keeps repeating the same step.
 - Each step sends a screenshot (about 1,400 tokens). Each step resends the earlier screenshots (mostly from cache), so a simple 5-step task is roughly $0.05–$0.20 on Claude Opus 5.5. The panel shows a running estimate.
 
 ## Develop

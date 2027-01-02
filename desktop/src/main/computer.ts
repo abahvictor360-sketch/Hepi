@@ -17,6 +17,8 @@ export interface ComputerDeps<S extends ShotLike = ShotLike> {
   /** The latest full screenshot: coordinates are in its pixel space. */
   lastShot(): S;
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
+  /** Called before typing or keys: gives the keyboard back to the app if Hepi's own window has it. */
+  beforeKeys?(): Promise<void>;
 }
 
 export type ActionOutput = { text: string } | { image: ShotLike; text?: string };
@@ -129,7 +131,12 @@ export async function runComputerAction<S extends ShotLike>(
     case "type": {
       const text = String(input.text ?? "");
       if (!text) throw new ActionError("type needs text.");
-      await deps.input.type(text);
+      await deps.beforeKeys?.();
+      // In pieces, so Stop takes effect part-way through a long text.
+      for (let i = 0; i < text.length; i += 40) {
+        if (signal?.aborted) throw new ActionError("Stopped.");
+        await deps.input.type(text.slice(i, i + 40));
+      }
       await deps.sleep(150, signal);
       return { text: "OK" };
     }
@@ -137,7 +144,8 @@ export async function runComputerAction<S extends ShotLike>(
     case "key": {
       const combo = String(input.text ?? "").trim();
       if (!combo) throw new ActionError("key needs text, such as \"Return\" or \"ctrl+s\".");
-      await deps.input.key(combo, Number(input.repeat) || 1);
+      await deps.beforeKeys?.();
+      await deps.input.key(combo, Math.min(Math.max(Number(input.repeat) || 1, 1), 50));
       await deps.sleep(SETTLE_MS, signal);
       return { text: "OK" };
     }
@@ -145,6 +153,7 @@ export async function runComputerAction<S extends ShotLike>(
     case "hold_key": {
       const combo = String(input.text ?? "").trim();
       if (!combo) throw new ActionError("hold_key needs text.");
+      await deps.beforeKeys?.();
       await deps.input.keyDown(combo);
       try {
         await deps.sleep(seconds(10) * 1000, signal); // capped: a stuck key is worse than a short hold

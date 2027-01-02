@@ -79,7 +79,22 @@
             </RadioGroup>
             <TextView style="@style/Label" android:labelFor="@+id/guideEvery" android:text="@string/guide_every" />
             <Spinner android:id="@+id/guideEvery" android:layout_width="match_parent" android:layout_height="48dp" />
+            <CheckBox android:id="@+id/memory" style="@style/Choice" android:text="@string/memory" />
+            <TextView style="@style/Hint" android:text="@string/memory_hint" />
+            <Button android:id="@+id/forgetMemory" style="@style/Primary" android:text="@string/forget_memory" />
             <Button android:id="@+id/saveYou" style="@style/Primary" android:text="@string/save" />
+        </LinearLayout>
+
+        <!-- Hepi Pro: only shown in builds with a licensing key -->
+        <LinearLayout android:id="@+id/proCard" style="@style/Card" android:visibility="gone">
+            <TextView style="@style/H2" android:text="@string/pro_title" />
+            <TextView android:id="@+id/proStatus" style="@style/Hint" android:accessibilityLiveRegion="polite" />
+            <TextView style="@style/Label" android:labelFor="@+id/licenseKey" android:text="@string/license_key" />
+            <EditText android:id="@+id/licenseKey" style="@style/Field" android:importantForAutofill="no" android:inputType="textNoSuggestions|textMultiLine" android:hint="@string/license_hint" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <Button android:id="@+id/useLicense" style="@style/Primary" android:text="@string/use_license" />
+                <Button android:id="@+id/buyPro" style="@style/Primary" android:text="@string/buy_pro" android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- About -->

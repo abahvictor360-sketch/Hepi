@@ -36,6 +36,9 @@ export interface Settings {
   onboarded: boolean; // finished or skipped the guided setup
   searchEngine: "duckduckgo" | "bing" | "google" | "custom"; // for research
   searchUrl: string; // custom search address, with %s where the words go (e.g. a SearXNG server)
+  taskBudgetUsd: number; // ask before a task costs more than this (0 = no limit)
+  monthlyBudgetUsd: number; // stop when this month's spend reaches this (0 = no limit)
+  memory: boolean; // remember how tasks were done and repeat them without the AI
   provider: "claude" | "local" | "cloud";
   cloudService: string; // id from CLOUD_SERVICES
   cloudKeys: Record<string, string>; // one key per service, kept when switching
@@ -93,6 +96,9 @@ export const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
   searchEngine: "duckduckgo",
   searchUrl: "",
+  taskBudgetUsd: 1,
+  monthlyBudgetUsd: 0,
+  memory: true,
   provider: "claude",
   cloudService: "openai",
   cloudKeys: {},

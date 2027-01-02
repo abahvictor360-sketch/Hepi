@@ -22,7 +22,7 @@ export class Ring {
   constructor() {
     const host = document.createElement("div");
     host.id = HEPI_HOST_ID;
-    const shadow = host.attachShadow({ mode: "open" });
+    const shadow = host.attachShadow({ mode: __HEPI_TEST__ ? "open" : "closed" });
     shadow.innerHTML = `<style>${CSS}</style><div class="ring" aria-hidden="true"><span class="chip"></span></div>`;
     this.ring = shadow.querySelector(".ring")!;
     this.chip = shadow.querySelector(".chip")!;

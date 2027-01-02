@@ -209,10 +209,27 @@ function foot(v: TaskView, busy: boolean, s: AppState) {
 
 // ---------- Settings ----------
 
+/** Hepi Pro, only in builds that can have a paywall. */
+function planSection(pro: Awaited<ReturnType<typeof hepi.plan>>): string {
+  const st = pro.state;
+  const status = !st.paywall
+    ? "Everything in Hepi is included for everyone right now."
+    : st.pro
+      ? `You have Hepi Pro${st.license?.label ? ` (${st.license.label})` : ""}. Everything is included.`
+      : `You're on the free plan${st.freeTasksPerDay ? `: ${pro.usedToday} of ${st.freeTasksPerDay} tasks used today` : ""}.${st.message ? ` ${st.message}` : ""}${st.licenseProblem ? ` ${st.licenseProblem}` : ""}`;
+  return `
+    <h2>Hepi Pro</h2>
+    <p role="status">${esc(status)}</p>
+    <div class="field"><label for="licenseKey">Licence key</label><textarea id="licenseKey" rows="3" spellcheck="false" placeholder="HEPI1.…"></textarea></div>
+    <div class="row"><button class="btn primary" data-set="activateLicense">Use this key</button>${st.license ? `<button class="btn" data-set="removeLicense">Remove key</button>` : ""}${st.paywall && !st.pro && st.buyUrl ? `<a class="btn" href="${esc(st.buyUrl)}" target="_blank" rel="noopener noreferrer">Get Hepi Pro</a>` : ""}</div>
+    <p class="muted" id="licenseStatus" role="status"></p>`;
+}
+
 async function renderSettings() {
   const box = document.getElementById("settingsBody");
   if (!box) return;
   const data = await hepi.settings();
+  const pro = await hepi.plan();
   const p: Profile = data.profile;
   const st = data.settings;
   const f = (id: keyof Profile, label: string, type = "text") =>
@@ -236,6 +253,8 @@ async function renderSettings() {
     </fieldset>
     <div class="field"><label for="guideInterval">Guide me looks again at most every</label>
       <select id="guideInterval">${[15, 30, 60, 120].map((n) => `<option value="${n}" ${n === st.guideIntervalSec ? "selected" : ""}>${n < 60 ? `${n} seconds` : `${n / 60} minute${n > 60 ? "s" : ""}`}</option>`).join("")}</select></div>
+    <div class="field"><label for="taskBudget">Ask me before one task costs more than (US$, 0 for no limit)</label>
+      <input id="taskBudget" type="number" min="0" max="100" step="0.5" value="${st.taskBudgetUsd}"></div>
     <div class="row"><button class="btn primary" data-set="saveControl">Save</button></div>
     <p class="muted" id="controlStatus" role="status"></p>
 
@@ -247,6 +266,7 @@ async function renderSettings() {
     <div class="row"><button class="btn primary" data-set="saveProfile">Save profile</button></div>
     <p class="muted" id="profileStatus" role="status"></p>
 
+    ${pro.possible ? planSection(pro) : ""}
     <h2>Activity</h2>
     <ol class="log" tabindex="0" aria-label="Recent activity">${data.log.map((e: { at: number; kind: string; text: string }) => `<li>${new Date(e.at).toLocaleTimeString()} · ${esc(e.kind)} · ${esc(e.text)}</li>`).join("")}</ol>
     <div class="row"><button class="btn" data-set="deleteAll">Delete all Hepi data</button></div>
@@ -325,9 +345,19 @@ async function settingsAction(act: string) {
       const r = await hepi.testKey();
       return say("keyStatus", r.message, r.ok);
     }
+    case "activateLicense": {
+      const problem = await hepi.activateLicense((document.getElementById("licenseKey") as HTMLTextAreaElement).value);
+      await renderSettings();
+      return say("licenseStatus", problem ?? "Licence key saved.", !problem);
+    }
+    case "removeLicense": {
+      await hepi.removeLicense();
+      await renderSettings();
+      return say("licenseStatus", "Licence key removed.");
+    }
     case "saveControl": {
       const mode = (document.querySelector('input[name="mode"]:checked') as HTMLInputElement | null)?.value;
-      await hepi.saveSettings({ mode, guideIntervalSec: Number(val("guideInterval")) });
+      await hepi.saveSettings({ mode, guideIntervalSec: Number(val("guideInterval")), taskBudgetUsd: Number(val("taskBudget")) });
       return say("controlStatus", "Saved.");
     }
     case "saveProfile": {
@@ -379,6 +409,15 @@ app.addEventListener("change", (e) => {
 app.addEventListener("click", (e) => {
   const t = (e.target as HTMLElement).closest<HTMLElement>("[data-act],[data-goal],[data-set]");
   if (!t || dragged) return;
+  // A Guide me suggestion: put its exact goal in the box, so the person sees what Hepi will do and presses Go.
+  if (t.dataset.goal && t.closest(".sugg")) {
+    tab = "assistant";
+    drafts.goal = t.dataset.goal;
+    render();
+    const box = document.getElementById("goal") as HTMLInputElement | null;
+    box?.focus();
+    return;
+  }
   if (t.dataset.goal) return startGoal(t.dataset.goal);
   if (t.dataset.set) return void settingsAction(t.dataset.set);
   const need = state?.view.need;

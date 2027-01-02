@@ -1,11 +1,15 @@
 // Zips the built extension (dist/) into release/hepi-<version>.zip, ready to load or upload to a store.
 // Source maps are left out to keep the download small. Run `npm run build` first.
-import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { zipSync } from "fflate";
 
 const root = new URL("..", import.meta.url).pathname;
 const dist = path.join(root, "dist");
+if (existsSync(path.join(dist, ".test-build"))) {
+  console.error("dist/ is a test build (from npm run e2e). Run npm run build first, then package.");
+  process.exit(1);
+}
 const manifest = JSON.parse(readFileSync(path.join(dist, "manifest.json"), "utf8"));
 
 const files = {};

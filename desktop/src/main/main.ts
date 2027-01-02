@@ -9,6 +9,7 @@ import { MODELS, friendlyError, makeClient } from "./ai";
 import { DesktopTask } from "./agent";
 import { ScreenGuide } from "./guide";
 import { makeInput } from "./input";
+import { Plan } from "./plan";
 import { type Shot, capture, difference, fingerprint, zoom } from "./screen";
 import { type Settings, Store } from "./store";
 import { configureStoreIds, detectBrowsers, offerInBrowser, openExtensionsPage, prepareFolder, runningBrowsers, STORE_IDS, statusOf, type BrowserInfo } from "./browsers";
@@ -27,11 +28,18 @@ if (!app.requestSingleInstanceLock()) app.quit();
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let store: Store;
+let plan: Plan;
 let open = false;
 let task: DesktopTask<Shot> | null = null;
 let view: TaskView = IDLE_VIEW;
 let controlNote = "";
-const input = makeInput();
+const input = makeInput(process.platform, () => {
+  // Screenshots show the primary screen, so the mouse maps onto it (in X pixels), read fresh every move.
+  if (!app.isReady()) return null;
+  const d = screen.getPrimaryDisplay();
+  const f = d.scaleFactor || 1;
+  return { x: Math.round(d.bounds.x * f), y: Math.round(d.bounds.y * f), width: Math.round(d.bounds.width * f), height: Math.round(d.bounds.height * f) };
+});
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     const t = setTimeout(resolve, ms);
@@ -70,7 +78,8 @@ function refreshBrowsers() {
 let wasRunning = new Set<string>();
 const poppedFor = new Set<string>();
 async function watchBrowsers() {
-  if (store.settings.browserSetupDismissed) return;
+  // Never jump in front while Hepi is using the mouse and keyboard for a task.
+  if (store.settings.browserSetupDismissed || task?.running) return;
   const now = await runningBrowsers(browsers).catch(() => new Set<string>());
   for (const id of now) {
     if (wasRunning.has(id) || poppedFor.has(id)) continue;
@@ -158,16 +167,30 @@ async function askThenRun(id: string, goal: string, reply: (m: FromApp) => void)
   if (!stillWanted) return; // stopped from the browser while the question was open
   if (r.response !== 0) return reply({ type: "taskUpdate", id, status: "error", text: "You said no in the Hepi app, so nothing was done on the computer." });
   if (task?.running) return reply({ type: "taskUpdate", id, status: "error", text: "The Hepi app is busy with another task." });
+  const locked = await plan.locked("computer");
+  if (locked) return reply({ type: "taskUpdate", id, status: "error", text: locked });
   linkTaskId = id;
   startTask(goal);
 }
 
+let sharePending = false;
 async function shareSetup(reply: (m: FromApp) => void) {
+  // One question at a time: a page can't stack up requests hoping one gets clicked through.
+  if (sharePending) return reply({ type: "setup", ok: false, message: "Hepi is already asking about this." });
+  sharePending = true;
+  try {
+    await askShare(reply);
+  } finally {
+    sharePending = false;
+  }
+}
+
+async function askShare(reply: (m: FromApp) => void) {
   setOpen(true);
   const r = await dialog.showMessageBox(win!, {
     type: "question",
     buttons: ["Share", "Don't share"],
-    defaultId: 0,
+    defaultId: 1,
     cancelId: 1,
     message: "Share your profile and Claude key with Hepi in your browser?",
     detail: "They stay on this computer: the app hands them to Hepi's browser extension so you don't have to type them again.",
@@ -294,7 +317,23 @@ function createTray() {
 
 // ---------- Tasks ----------
 
+/** Starts a task once Hepi Pro's daily allowance allows it (always, unless the paywall is on). */
 function startTask(goal: string) {
+  if (task?.running) return;
+  void (async () => {
+    const over = await plan.useTask();
+    if (task?.running) return;
+    if (over) {
+      view = { ...IDLE_VIEW, goal, status: "error", error: over, chat: [{ from: "user", text: goal }] };
+      reportToBrowser(view);
+      push();
+      return;
+    }
+    runTask(goal);
+  })();
+}
+
+function runTask(goal: string) {
   if (task?.running) return;
   task = new DesktopTask<Shot>(goal, {
     settings: () => store.settings,
@@ -303,7 +342,20 @@ function startTask(goal: string) {
     saveAnswer: (q, a) => store.saveAnswer(q, a),
     log: (k, t) => store.log(k, t),
     client: makeClient,
-    computer: { input, capture: captureAndKeep, zoom, lastShot: () => lastShot, sleep },
+    computer: {
+      input,
+      capture: captureAndKeep,
+      zoom,
+      lastShot: () => lastShot,
+      sleep,
+      // After an approval the keyboard is still in Hepi's window: hand it back so typing reaches the app.
+      beforeKeys: async () => {
+        if (win?.isFocused()) {
+          win.blur();
+          await sleep(150);
+        }
+      },
+    },
     ownWindow,
     mode: () => store.settings.mode,
     shotUrl: (s) => `data:image/jpeg;base64,${s.data}`,
@@ -366,6 +418,7 @@ function registerIpc() {
     if (typeof patch.apiKey === "string") clean.apiKey = patch.apiKey.trim();
     if (typeof patch.model === "string" && MODELS.some((m) => m.id === patch.model)) clean.model = patch.model;
     if (patch.mode && ["watch", "confirm", "auto"].includes(patch.mode)) clean.mode = patch.mode as ControlMode;
+    if (Number.isFinite(patch.taskBudgetUsd)) clean.taskBudgetUsd = Math.min(100, Math.max(0, Number(patch.taskBudgetUsd)));
     if (Number.isFinite(patch.guideIntervalSec)) clean.guideIntervalSec = Math.min(600, Math.max(10, Number(patch.guideIntervalSec)));
     store.saveSettings(clean);
     push();
@@ -400,6 +453,9 @@ function registerIpc() {
     push();
     return browsers.map((b) => statusOf(b, extensionFolder()));
   });
+  ipcMain.handle("hepi:plan", async () => ({ possible: plan.possible, state: await plan.state(), usedToday: plan.usedToday() }));
+  ipcMain.handle("hepi:activateLicense", (_e, token: string) => plan.activate(String(token ?? "").slice(0, 4000)));
+  ipcMain.handle("hepi:removeLicense", () => plan.removeLicense());
   ipcMain.handle("hepi:setUpBrowser", (_e, id: string) => setUpBrowser(String(id)));
   ipcMain.handle("hepi:autoBrowserSetup", (_e, id: string) => {
     const b = browsers.find((x) => x.id === String(id));
@@ -444,6 +500,8 @@ app.on("will-quit", () => {
 
 void app.whenReady().then(async () => {
   store = new Store();
+  plan = new Plan(app.getPath("userData"));
+  void plan.refresh();
   configureStoreIds(app.isPackaged ? path.join(process.resourcesPath, "store-ids.json") : path.join(here, "..", "store-ids.json"));
   refreshBrowsers();
   await startLink();
@@ -457,6 +515,7 @@ void app.whenReady().then(async () => {
     log: (k, t) => store.log(k, t),
     onChange: () => push(),
     busy: () => Boolean(task?.running),
+    locked: () => plan.locked("guide"),
   });
   registerIpc();
   createWindow();

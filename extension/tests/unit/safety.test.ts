@@ -68,3 +68,39 @@ describe("checkAction", () => {
     expect(checkAction({ type: "click", id: "e1" }, { id: "e1", kind: "file", label: "CV" }, "auto", host).decision).toBe("block");
   });
 });
+
+describe("audit fixes: keys, step buttons, icon buttons, payment fields", () => {
+  it("asks before Enter sends a form, a message or ticks a terms box", async () => {
+    const { checkAction } = await import("../../src/shared/safety");
+    const field = { id: "e1", kind: "text", label: "Your name", enterSubmits: true } as const;
+    expect(checkAction({ type: "key", id: "e1", key: "Enter" }, field, "auto", "a.example")).toMatchObject({ decision: "confirm", important: true });
+    const chat = { id: "e2", kind: "textarea", label: "Message" } as const;
+    expect(checkAction({ type: "key", id: "e2", key: "Enter" }, chat, "auto", "a.example")).toMatchObject({ decision: "confirm", important: true });
+    const terms = { id: "e3", kind: "checkbox", label: "I agree to the terms", checked: false } as const;
+    expect(checkAction({ type: "key", id: "e3", key: "Space" }, terms, "auto", "a.example")).toMatchObject({ decision: "confirm", important: true });
+  });
+
+  it("doesn't wave through destructive buttons that start like step buttons", async () => {
+    const { isImportantClick } = await import("../../src/shared/safety");
+    for (const label of ["Close account", "Cancel subscription", "Start free trial", ""]) {
+      expect(isImportantClick({ id: "b", kind: "button", label })).toBe(true);
+    }
+    for (const label of ["Next", "Continue →", "Back", "Cancel"]) expect(isImportantClick({ id: "b", kind: "button", label })).toBe(false);
+  });
+
+  it("labels icon buttons by their title and spots card fields labelled elsewhere", async () => {
+    const { takeSnapshot } = await import("../../src/content/snapshot");
+    document.body.innerHTML = `<div><span>Invoice #12</span><button title="Delete"><svg></svg></button></div>
+      <div id="cl">Card number</div><input aria-labelledby="cl" name="num">
+      <label for="exp">Expiry month</label><select id="exp" name="m"><option>01</option></select>`;
+    const s = takeSnapshot();
+    expect(s.elements.find((e) => e.kind === "button")?.label).toBe("Delete");
+    expect(s.elements.find((e) => e.name === "num")?.sensitive).toBe(true);
+  });
+
+  it("never fills text CAPTCHAs", async () => {
+    const { checkAction } = await import("../../src/shared/safety");
+    const q = { id: "e9", kind: "text", label: "What is 3 + 4?", name: "captcha_answer" } as const;
+    expect(checkAction({ type: "fill", id: "e9", text: "7" }, q, "auto", "a.example").decision).toBe("block");
+  });
+});

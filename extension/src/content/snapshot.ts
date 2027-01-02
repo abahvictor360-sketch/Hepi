@@ -91,6 +91,12 @@ export function labelFor(el: HTMLElement): string {
 
   const placeholder = el.getAttribute("placeholder");
   const title = el.getAttribute("title");
+  // An icon-only button says what it does in its title: a nearby heading ("Invoice #12") would
+  // hide that it's a "Delete" button.
+  if (el.tagName === "BUTTON" || el.tagName === "A" || el.getAttribute("role") === "button") {
+    const own = title || el.getAttribute("aria-description") || el.querySelector("svg title")?.textContent || "";
+    if (own.trim()) return clean(own);
+  }
 
   // Nearby text: the closest preceding label-like text in the same container.
   const near = nearbyText(el) || (el instanceof HTMLInputElement && el.type === "file" ? textOf(el.parentElement) : "");
@@ -169,16 +175,18 @@ function kindOf(el: HTMLElement): ElementKind {
   return "other";
 }
 
-function isSensitive(el: HTMLElement): boolean {
+function isSensitive(el: HTMLElement, label: string): boolean {
   if (el instanceof HTMLInputElement && el.type === "password") return true;
   const ac = el.getAttribute("autocomplete") ?? "";
   if (SENSITIVE_AUTOCOMPLETE.test(ac)) return true;
-  const hay = `${el.getAttribute("name") ?? ""} ${el.id} ${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("placeholder") ?? ""}`;
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-    if (SENSITIVE_NAME.test(hay)) return true;
-    if (el.labels && Array.from(el.labels).some((l) => SENSITIVE_NAME.test(l.textContent ?? ""))) return true;
-  }
-  return false;
+  const fillable =
+    el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || el.isContentEditable || el.getAttribute("role") === "textbox";
+  if (!fillable) return false;
+  // The computed label counts too (aria-labelledby, nearby text), not only name, id and placeholder.
+  const hay = `${el.getAttribute("name") ?? ""} ${el.id} ${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("placeholder") ?? ""} ${label}`;
+  if (SENSITIVE_NAME.test(hay)) return true;
+  const labels = "labels" in el ? (el as HTMLInputElement).labels : null;
+  return Boolean(labels && Array.from(labels).some((l) => SENSITIVE_NAME.test(l.textContent ?? "")));
 }
 
 /** True for text inputs that open a list of choices as you type (React-Select, MUI Autocomplete, etc.). */
@@ -210,7 +218,7 @@ export function describeElement(el: HTMLElement): SnapshotElement {
   if ((el as HTMLInputElement).required || el.getAttribute("aria-required") === "true") out.required = true;
   if ((el as HTMLInputElement).disabled || el.getAttribute("aria-disabled") === "true") out.disabled = true;
 
-  const sensitive = isSensitive(el);
+  const sensitive = isSensitive(el, out.label);
   if (sensitive) out.sensitive = true;
 
   if (el instanceof HTMLInputElement) {
@@ -243,7 +251,14 @@ export function describeElement(el: HTMLElement): SnapshotElement {
     out.value = clean(el.textContent, 1500);
   }
   if (el instanceof HTMLInputElement && el.form && !["checkbox", "radio", "file", "submit", "button", "reset", "image"].includes(el.type)) {
-    if (formHasImportantSubmit(el.form)) out.enterSubmits = true;
+    // Enter in a form's text field sends the form, whatever its button says (or if it has none).
+    // Search boxes are the exception: searching sends nothing of the person's.
+    const search =
+      el.type === "search" ||
+      el.form.getAttribute("role") === "search" ||
+      el.closest('[role="search"]') !== null ||
+      /\b(search|find|look ?up|filter)\b/i.test(`${out.label} ${el.name} ${el.form.getAttribute("action") ?? ""}`);
+    if (!search || formHasImportantSubmit(el.form)) out.enterSubmits = true;
   }
   const hint = hintFor(el, kind);
   if (hint) out.hint = hint;

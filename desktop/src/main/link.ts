@@ -5,7 +5,7 @@
 // so the app knows the connection came through the browser's relay. The browser only lets Hepi's own
 // extension start the relay (allowed_origins in the host manifest).
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { homedir, userInfo } from "node:os";
@@ -181,6 +181,9 @@ export async function installHost(opts: { userData: string; exe: string; appExe:
   }
   if (secret.length < 32) secret = randomBytes(24).toString("hex");
   writeFileSync(p.secretFile, secret, { mode: 0o600 });
+  // A named pipe anyone could create first: make the name impossible to guess, so another program
+  // can't sit on it and wait for the browser to connect.
+  if (platform === "win32") p.socket = `${p.socket}-${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
   writeFileSync(p.script, RELAY_SOURCE);
   writeFileSync(p.launcher, launcherSource(platform, opts.exe, p, opts.appExe), { mode: 0o700 });
   if (platform !== "win32") chmodSync(p.launcher, 0o700);
@@ -247,6 +250,7 @@ export function startLinkServer(socketPath: string, secret: string, version: str
     sock.on("error", () => {});
   });
   server.on("error", () => {});
+  server.on("error", (e) => console.error(`Hepi link: couldn't listen (${(e as Error).message})`));
   server.listen(socketPath, () => {
     if (!socketPath.startsWith("\\\\.\\pipe\\")) {
       try {

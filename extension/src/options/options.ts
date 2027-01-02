@@ -1,4 +1,5 @@
 // Settings page logic.
+import { getSpend, money } from "../shared/budget";
 import { MODELS, makeClient } from "../background/ai";
 import { friendlyError } from "../background/agent";
 import {
@@ -17,12 +18,16 @@ import {
   saveSettings,
   setDocuments,
   setSavedAnswers,
+  getRecipes,
+  setRecipes,
 } from "../shared/storage";
 import { MAX_DOC_BYTES, base64ToBytes, docxText, formatOf, newDocId, sizeLabel } from "../shared/docs";
 import { DOCUMENT_KINDS, SPEECH_MODELS } from "../shared/types";
 import { isReady, listCloudModels, listLocalModels, makeModelClient, pullOllamaModel } from "../background/providers";
 import { appStatus, setupFromApp, wakeApp } from "../background/app-link";
 import { Steps } from "./steps";
+import { activateLicense, paywallPossible, planState, removeLicense, tasksUsedToday } from "../background/plan";
+import { FEATURES } from "../shared/plan";
 import { CLOUD_SERVICES, OFFLINE_MODELS, cloudService, guessService, modelFor, shortName } from "../shared/catalog";
 import { pdfTextLocally } from "./pdf";
 import type { ControlMode, DocumentKind, Profile, Settings, StoredDocument } from "../shared/types";
@@ -74,6 +79,11 @@ async function load() {
   document.querySelectorAll<HTMLInputElement>('input[name="mode"]').forEach((r) => (r.checked = r.value === settings.mode));
   $<HTMLTextAreaElement>("disabledSites").value = settings.disabledSites.join("\n");
   $<HTMLSelectElement>("guideInterval").value = String(settings.guideIntervalSec);
+  $<HTMLInputElement>("taskBudget").value = String(settings.taskBudgetUsd ?? 1);
+  $<HTMLInputElement>("monthlyBudget").value = String(settings.monthlyBudgetUsd ?? 0);
+  void getSpend().then((s) => ($("monthSpend").textContent = money(s.usd)));
+  $<HTMLInputElement>("memoryOn").checked = settings.memory !== false;
+  void renderMemory();
   $<HTMLSelectElement>("theme").value = settings.theme;
   $<HTMLSelectElement>("searchEngine").value = settings.searchEngine ?? "duckduckgo";
   $<HTMLInputElement>("searchUrl").value = settings.searchUrl ?? "";
@@ -758,8 +768,76 @@ $("saveControl").onclick = async () => {
     $("searchUrl").focus();
     return;
   }
-  await saveSettings({ mode, disabledSites, guideIntervalSec, theme, searchEngine, searchUrl, reduceTransparency: $("reduceTransparency").checked });
+  const budget = (id: string) => Math.max(0, Math.round((Number($<HTMLInputElement>(id).value) || 0) * 100) / 100);
+  await saveSettings({
+    mode,
+    disabledSites,
+    guideIntervalSec,
+    theme,
+    searchEngine,
+    searchUrl,
+    reduceTransparency: $("reduceTransparency").checked,
+    taskBudgetUsd: budget("taskBudget"),
+    monthlyBudgetUsd: budget("monthlyBudget"),
+    memory: $<HTMLInputElement>("memoryOn").checked,
+  });
   status("controlStatus", "Saved. Reload open pages for site changes to apply.", "ok");
+};
+
+/** Hepi Pro: shown only in builds that can have a paywall (the developer built in their key). */
+async function renderPlan() {
+  if (!paywallPossible()) return;
+  $("plan").hidden = false;
+  $("planNav").hidden = false;
+  const st = await planState();
+  const used = await tasksUsedToday();
+  const locked = st.locked.map((f) => FEATURES[f]).join("; ");
+  $("planStatus").textContent = !st.paywall
+    ? "Everything in Hepi is included for everyone right now."
+    : st.pro
+      ? `You have Hepi Pro${st.license?.label ? ` (${st.license.label})` : ""}${st.license?.expires ? `, until ${new Date(st.license.expires * 1000).toLocaleDateString()}` : ""}. Everything is included.`
+      : `You're on the free plan${st.freeTasksPerDay ? `: ${used} of ${st.freeTasksPerDay} tasks used today` : ""}.${locked ? ` Pro adds: ${locked}.` : ""}${st.message ? ` ${st.message}` : ""}${st.licenseProblem ? ` ${st.licenseProblem}` : ""}`;
+  $("removeLicense").hidden = !st.license;
+  const buy = $<HTMLAnchorElement>("buyPro");
+  buy.hidden = !st.paywall || st.pro || !st.buyUrl;
+  if (st.buyUrl) buy.href = st.buyUrl;
+}
+$("activateLicense").onclick = async () => {
+  const problem = await activateLicense($<HTMLTextAreaElement>("licenseKey").value);
+  status("licenseStatus", problem ?? "Licence key saved.", problem ? "err" : "ok");
+  if (!problem) $<HTMLTextAreaElement>("licenseKey").value = "";
+  await renderPlan();
+};
+$("removeLicense").onclick = async () => {
+  await removeLicense();
+  status("licenseStatus", "Licence key removed from this browser.", "ok");
+  await renderPlan();
+};
+void renderPlan();
+
+/** What Hepi remembers, one line per site and request, each with Forget. */
+async function renderMemory() {
+  const list = await getRecipes();
+  $("memoryList").innerHTML = list.length
+    ? list
+        .map(
+          (r) =>
+            `<li><span><strong>${escapeHtml(r.host)}</strong>: ${escapeHtml(r.goal.slice(0, 120))} <span class="muted">(${r.steps.length} steps, repeated ${r.uses} time${r.uses === 1 ? "" : "s"})</span></span> <button type="button" class="btn" data-forget="${escapeHtml(r.id)}" aria-label="Forget: ${escapeHtml(r.goal.slice(0, 60))}">Forget</button></li>`,
+        )
+        .join("")
+    : `<li class="muted">Nothing yet. Tasks Hepi finishes are remembered here.</li>`;
+  $("forgetAll").hidden = !list.length;
+}
+$("memoryList").onclick = async (e) => {
+  const id = (e.target as HTMLElement).closest<HTMLElement>("[data-forget]")?.dataset.forget;
+  if (!id) return;
+  await setRecipes((await getRecipes()).filter((r) => r.id !== id));
+  await renderMemory();
+};
+$("forgetAll").onclick = async () => {
+  if (!confirm("Forget how every task was done? Hepi will use the AI for them next time.")) return;
+  await setRecipes([]);
+  await renderMemory();
 };
 
 $("refreshLog").onclick = () => void renderLog();

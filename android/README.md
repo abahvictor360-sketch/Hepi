@@ -15,6 +15,9 @@ Hepi floats over every app as a small **H** bubble. Tap it, say or type what you
 - **Use your AI:** Claude, OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, xAI (Grok), or your own server (for example Ollama on your computer at `http://192.168.1.20:11434/v1`). Paste a key and Hepi recognises the service.
 - **Follow your rules** and use your profile (name, email, phone, notes) for forms.
 - **Control modes:** Watch (only reads), Confirm (asks before each tap), Auto (asks only before important steps).
+- **Task memory:** finished tasks are remembered per app. Ask again and Hepi repeats the steps without the AI, with the usual checks and approvals. The AI takes over if the screen has changed. Turn it off or forget everything in the app.
+- **Stays out of private apps:** in banking, payment, wallet, password and authenticator apps, Hepi reads nothing, sends nothing and does nothing except Back and Home. Guide me goes quiet there too.
+- **Notices when it's stuck:** if the same step on the same screen doesn't work three times, it tries something else or stops and asks you.
 
 **Always, in code:** Hepi asks before sending, paying, buying, deleting, installing, agreeing or submitting. It never types passwords, sign-in codes or card details. It hands CAPTCHAs to you. It won't act in permission screens, app installers or its own settings. It reads the screen only while a task runs or Guide me is on.
 

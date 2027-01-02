@@ -33,6 +33,7 @@
       <a href="#speech">Listening</a>
       <a href="#control">Control</a>
       <a href="#app">Hepi app</a>
+      <a href="#plan" id="planNav" hidden>Hepi Pro</a>
       <a href="#log">Activity log</a>
       <a href="#data">Your data</a>
       <a href="#about">About</a>
@@ -383,6 +384,27 @@
           </select>
           <p class="hint">Each look costs a little. Guide me pauses itself after 20 updates if you're not using the page.</p>
         </div>
+        <fieldset class="field">
+          <legend>Spending limits</legend>
+          <div class="grid">
+            <div class="field">
+              <label for="taskBudget">Ask me before one task costs more than <span class="opt">(US$, 0 = never ask)</span></label>
+              <input id="taskBudget" type="number" min="0" step="0.5" inputmode="decimal">
+            </div>
+            <div class="field">
+              <label for="monthlyBudget">Stop when this month's spend reaches <span class="opt">(US$, 0 = no limit)</span></label>
+              <input id="monthlyBudget" type="number" min="0" step="1" inputmode="decimal">
+            </div>
+          </div>
+          <p class="hint" id="spendNote">Spent this month: <span id="monthSpend">$0.00</span>. Counted for Claude and OpenRouter, which report prices; offline models are free.</p>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Task memory</legend>
+          <label class="check"><input type="checkbox" id="memoryOn"> Remember how tasks were done, and repeat them without the AI</label>
+          <p class="hint">When you ask for the same thing on the same site again, Hepi repeats the steps it took last time: it's free, quick and works offline. Every step still gets the usual checks and approvals, and the AI takes over if the page has changed. Details from your profile are read fresh each time; long answers are always written fresh. Memory stays in this browser.</p>
+          <ul class="list" id="memoryList" aria-label="Remembered tasks"></ul>
+          <div class="row"><button type="button" class="btn" id="forgetAll">Forget all</button></div>
+        </fieldset>
         <div class="row">
           <button type="button" class="btn primary" id="saveControl">Save</button>
           <span class="status" id="controlStatus" role="status"></span>
@@ -401,6 +423,21 @@
           <button type="button" class="btn" id="appSetup" hidden>Use my profile and Claude key from the app</button>
         </div>
         <p class="status" id="appSetupStatus" role="status"></p>
+      </section>
+
+      <section id="plan" aria-labelledby="plan-h" hidden>
+        <h2 id="plan-h">Hepi Pro</h2>
+        <div class="notice-box"><p id="planStatus" role="status">Checking…</p></div>
+        <div class="field">
+          <label for="licenseKey">Licence key</label>
+          <textarea id="licenseKey" rows="3" spellcheck="false" autocomplete="off" placeholder="HEPI1.…"></textarea>
+        </div>
+        <div class="row">
+          <button type="button" class="btn primary" id="activateLicense">Use this key</button>
+          <button type="button" class="btn" id="removeLicense" hidden>Remove key</button>
+          <a class="btn" id="buyPro" target="_blank" rel="noopener" hidden>Get Hepi Pro</a>
+        </div>
+        <p class="status" id="licenseStatus" role="status"></p>
       </section>
 
       <section id="log" aria-labelledby="log-h">

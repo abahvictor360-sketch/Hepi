@@ -4,6 +4,10 @@ import { GUIDE_OFF, IDLE_VIEW, type ControlMode, type TaskView, type ToBackgroun
 import { Task } from "./agent";
 import { DICTATION_MAX_SECONDS, micStart, micStop } from "./speech";
 import { Guide } from "./guide";
+import { lockedMessage, refreshPlan } from "./plan";
+
+// Hepi Pro: read the plan file if one is due (does nothing unless the developer set one up).
+void refreshPlan();
 import { allowLocalServers, isReady } from "./providers";
 import { attach, detach, joinId, page, post, resolveResponse } from "./tabs";
 
@@ -138,6 +142,8 @@ let micTab: number | null = null;
 async function dictation(tabId: number, action: "start" | "stop" | "cancel") {
   if (action === "start") {
     if (micTab !== null && micTab !== tabId) await dictation(micTab, "cancel");
+    const locked = await lockedMessage("voice");
+    if (locked) return post(tabId, { type: "mic", state: "idle", note: locked });
     micTab = tabId;
     post(tabId, { type: "mic", state: "starting" });
     const r = await micStart().catch((e: Error) => ({ ok: false as const, error: e.message }));

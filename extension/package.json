@@ -7,7 +7,7 @@
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc",
     "test": "vitest run",
-    "e2e": "node tests/e2e/run.mjs && node tests/e2e/local.mjs && node tests/e2e/onboarding.mjs && node tests/e2e/reading.mjs && node tests/e2e/applink.mjs",
+    "e2e": "HEPI_TEST=1 node scripts/build.mjs && node tests/e2e/run.mjs && node tests/e2e/local.mjs && node tests/e2e/onboarding.mjs && node tests/e2e/reading.mjs && node tests/e2e/applink.mjs",
     "icons": "node scripts/icons.mjs",
     "package": "npm run build && node scripts/package.mjs"
   },

@@ -1,4 +1,5 @@
 // Local storage helpers. Everything stays in the browser on the user's computer.
+import type { Recipe } from "./memory";
 import type { SiteNote } from "./notes";
 import {
   DEFAULT_SETTINGS,
@@ -58,6 +59,15 @@ export async function setSiteNotes(siteNotes: SiteNote[]): Promise<void> {
   await chrome.storage.local.set({ siteNotes });
 }
 
+export async function getRecipes(): Promise<Recipe[]> {
+  const { recipes } = await chrome.storage.local.get("recipes");
+  return (recipes as Recipe[] | undefined) ?? [];
+}
+
+export async function setRecipes(recipes: Recipe[]): Promise<void> {
+  await chrome.storage.local.set({ recipes });
+}
+
 export async function getDocuments(): Promise<StoredDocument[]> {
   const { documents } = await chrome.storage.local.get("documents");
   return (documents as StoredDocument[] | undefined) ?? [];
@@ -76,7 +86,8 @@ let logQueue: Promise<void> = Promise.resolve();
 
 export function appendLog(entry: Omit<LogEntry, "at">): Promise<void> {
   // Serialise writes so concurrent appends don't overwrite each other.
-  logQueue = logQueue.then(async () => {
+  // One failed write mustn't break every later one.
+  logQueue = logQueue.catch(() => {}).then(async () => {
     const log = await getLog();
     log.push({ ...entry, at: Date.now() });
     await chrome.storage.local.set({ log: log.slice(-LOG_LIMIT) });

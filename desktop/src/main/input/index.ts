@@ -1,4 +1,4 @@
-import { LinuxInput } from "./linux";
+import { LinuxInput, type Primary } from "./linux";
 import type { InputDriver } from "./types";
 import { WindowsInput } from "./windows";
 
@@ -23,9 +23,9 @@ class Unsupported implements InputDriver {
   close() {}
 }
 
-export function makeInput(platform = process.platform): InputDriver {
+export function makeInput(platform = process.platform, primary?: Primary): InputDriver {
   if (platform === "win32") return new WindowsInput();
-  if (platform === "linux") return new LinuxInput();
+  if (platform === "linux") return new LinuxInput(primary);
   if (platform === "darwin") return new Unsupported("Using the mouse and keyboard on macOS is coming soon. For now Hepi can look at your screen, explain it and guide you.");
   return new Unsupported(`Hepi can't control the mouse and keyboard on ${platform} yet.`);
 }

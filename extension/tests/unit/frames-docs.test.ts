@@ -76,7 +76,9 @@ describe("documents", () => {
     document.body.innerHTML = `<label for="cv">Upload your CV</label><input id="cv" type="file" accept=".pdf,.txt">`;
     const s = takeSnapshot();
     const field = s.elements.find((e) => e.kind === "file")!;
-    expect(checkAction({ type: "attach", id: field.id, name: "cv.txt", mime: "text/plain", data: "" }, field, "confirm", "jobs.example.com").decision).toBe("allow");
+    // In Confirm mode the person sees each upload (a page can read a file as soon as it's attached).
+    expect(checkAction({ type: "attach", id: field.id, name: "cv.txt", mime: "text/plain", data: "" }, field, "confirm", "jobs.example.com").decision).toBe("confirm");
+    expect(checkAction({ type: "attach", id: field.id, name: "cv.txt", mime: "text/plain", data: "" }, field, "auto", "jobs.example.com").decision).toBe("allow");
     // The real attach (DataTransfer) needs a browser; the e2e test covers it.
     const bad = await performAction({ type: "attach", id: field.id, name: "cv.docx", mime: "application/msword", data: btoa("x") });
     expect(bad.ok).toBe(false);

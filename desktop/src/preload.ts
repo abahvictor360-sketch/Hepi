@@ -1,6 +1,7 @@
 // The only bridge between the panel and the main process. The panel gets no Node or Electron access.
 import { contextBridge, ipcRenderer } from "electron";
 import type { AppState, BrowserEntry, BrowserSetupResult, Profile, ToMain } from "./shared/types";
+import type { PlanState } from "./shared/plan";
 
 const api = {
   send: (msg: ToMain) => ipcRenderer.send("hepi:send", msg),
@@ -18,6 +19,9 @@ const api = {
   autoBrowserSetup: (id: string): Promise<void> => ipcRenderer.invoke("hepi:autoBrowserSetup", id),
   showExtensionFolder: (): Promise<string> => ipcRenderer.invoke("hepi:showExtensionFolder"),
   dismissBrowserOffer: (): Promise<void> => ipcRenderer.invoke("hepi:dismissBrowserOffer"),
+  plan: (): Promise<{ possible: boolean; state: PlanState; usedToday: number }> => ipcRenderer.invoke("hepi:plan"),
+  activateLicense: (token: string): Promise<string | null> => ipcRenderer.invoke("hepi:activateLicense", token),
+  removeLicense: (): Promise<void> => ipcRenderer.invoke("hepi:removeLicense"),
 };
 
 contextBridge.exposeInMainWorld("hepi", api);

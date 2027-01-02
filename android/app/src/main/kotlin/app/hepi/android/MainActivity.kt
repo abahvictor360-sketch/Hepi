@@ -22,10 +22,14 @@ import android.widget.TextView
 import android.widget.Toast
 import app.hepi.core.ControlMode
 import app.hepi.core.Services
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /** Setup: choose the AI, turn on the accessibility service (after a clear explanation), voice, profile. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
+    private val scope = MainScope()
     private val service by lazy { findViewById<Spinner>(R.id.service) }
     private val key by lazy { findViewById<EditText>(R.id.key) }
     private val url by lazy { findViewById<EditText>(R.id.url) }
@@ -69,21 +73,62 @@ class MainActivity : Activity() {
         findViewById<EditText>(R.id.notes).setText(prefs.notes)
         findViewById<EditText>(R.id.rules).setText(prefs.rules)
         findViewById<RadioGroup>(R.id.mode).check(when (prefs.mode) { ControlMode.WATCH -> R.id.modeWatch; ControlMode.AUTO -> R.id.modeAuto; else -> R.id.modeConfirm })
+        findViewById<CheckBox>(R.id.memory).apply {
+            isChecked = prefs.memory
+            setOnCheckedChangeListener { _, on -> prefs.memory = on }
+        }
+        findViewById<Button>(R.id.forgetMemory).setOnClickListener {
+            val n = prefs.recipes.all().size
+            prefs.recipes.put(emptyList())
+            Toast.makeText(this, if (n == 0) "Nothing remembered yet." else "Forgot $n remembered task${if (n == 1) "" else "s"}.", Toast.LENGTH_SHORT).show()
+        }
         findViewById<CheckBox>(R.id.readAloud).apply {
             isChecked = prefs.readAloud
             setOnCheckedChangeListener { _, on -> prefs.readAloud = on }
         }
         findViewById<Spinner>(R.id.guideEvery).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, GUIDE_SECONDS.map { if (it < 60) "$it seconds" else "${it / 60} minute${if (it > 60) "s" else ""}" })
-            setSelection(GUIDE_SECONDS.indexOf(prefs.guideSeconds).coerceAtLeast(1))
+            setSelection(GUIDE_SECONDS.indexOf(prefs.guideSeconds).takeIf { it >= 0 } ?: 1)
         }
         findViewById<Button>(R.id.saveYou).setOnClickListener { saveYou() }
+        findViewById<Button>(R.id.useLicense).setOnClickListener {
+            val box = findViewById<EditText>(R.id.licenseKey)
+            val problem = PlanStore(this).activate(box.text.toString())
+            Toast.makeText(this, problem ?: "Licence key saved.", Toast.LENGTH_LONG).show()
+            if (problem == null) box.setText("")
+            showPlan()
+        }
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         findViewById<TextView>(R.id.aboutVersion).text = getString(R.string.about_version, version)
     }
 
+    /** Hepi Pro card: only in builds that can have a paywall. */
+    private fun showPlan() {
+        val store = PlanStore(this)
+        findViewById<View>(R.id.proCard).visibility = if (store.possible) View.VISIBLE else View.GONE
+        if (!store.possible) return
+        val s = store.state()
+        findViewById<TextView>(R.id.proStatus).text = when {
+            !s.paywall -> "Everything in Hepi is included for everyone right now."
+            s.pro -> "You have Hepi Pro${if (s.license?.label.isNullOrBlank()) "" else " (${s.license!!.label})"}. Everything is included."
+            else -> "You're on the free plan" + (if (s.freeTasksPerDay > 0) ": ${store.usedToday()} of ${s.freeTasksPerDay} tasks used today." else ".") +
+                (if (s.locked.isNotEmpty()) " Pro adds: ${s.locked.joinToString("; ") { it.title }}." else "") + (s.licenseProblem?.let { " $it" } ?: "")
+        }
+        findViewById<Button>(R.id.buyPro).apply {
+            visibility = if (s.paywall && !s.pro && s.buyUrl.isNotEmpty()) View.VISIBLE else View.GONE
+            setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.buyUrl))) }
+        }
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
+        showPlan()
+        lifecycleScopeRefresh()
         findViewById<TextView>(R.id.status).setText(if (HepiService.running) R.string.status_on else R.string.status_off)
         findViewById<Button>(R.id.allowMic).isEnabled = checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
     }
@@ -105,7 +150,10 @@ class MainActivity : Activity() {
     private fun saveAi() {
         val s = selected()
         prefs.service = s.id
-        if (key.text.isNotBlank()) prefs.setKey(s.id, key.text.toString())
+        if (key.text.isNotBlank() && !prefs.setKey(s.id, key.text.toString())) {
+            Toast.makeText(this, "This phone's secure storage refused to save the key. Restart the phone and try again.", Toast.LENGTH_LONG).show()
+            return
+        }
         prefs.url = url.text.toString().trim()
         prefs.setModel(s.id, model.text.toString().trim())
         key.setText("")
@@ -135,6 +183,16 @@ class MainActivity : Activity() {
             }
             .setNegativeButton(R.string.disclosure_decline, null)
             .show()
+    }
+
+    /** Reads a new plan file in the background when one is due, then updates the card. */
+    private fun lifecycleScopeRefresh() {
+        val store = PlanStore(this)
+        if (!store.possible) return
+        scope.launch {
+            store.refresh()
+            if (!isFinishing) showPlan()
+        }
     }
 
     private fun text(id: Int) = findViewById<EditText>(id).text.toString().trim()

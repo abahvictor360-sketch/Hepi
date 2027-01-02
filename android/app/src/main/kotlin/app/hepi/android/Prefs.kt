@@ -6,6 +6,8 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import app.hepi.core.AiSettings
 import app.hepi.core.ControlMode
+import app.hepi.core.Memory
+import app.hepi.core.RecipeBook
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -32,6 +34,17 @@ class Prefs(context: Context) {
     var mode: ControlMode
         get() = runCatching { ControlMode.valueOf(p.getString("mode", "CONFIRM")!!) }.getOrDefault(ControlMode.CONFIRM)
         set(v) = p.edit().putString("mode", v.name).apply()
+    /** Task memory: repeat finished tasks without the AI. */
+    var memory: Boolean
+        get() = p.getBoolean("memory", true)
+        set(v) = p.edit().putBoolean("memory", v).apply()
+
+    /** Remembered tasks, on this phone only. */
+    val recipes = object : RecipeBook {
+        override fun all() = Memory.fromJson(p.getString("recipes", null))
+        override fun put(all: List<Memory.Recipe>) = p.edit().putString("recipes", Memory.toJson(all)).apply()
+    }
+
     var readAloud: Boolean
         get() = p.getBoolean("readAloud", false)
         set(v) = p.edit().putBoolean("readAloud", v).apply()
@@ -59,7 +72,10 @@ class Prefs(context: Context) {
 
     /** Each service keeps its own key. */
     fun key(service: String = this.service): String = p.getString("key_$service", null)?.let(::decrypt).orEmpty()
-    fun setKey(service: String, key: String) = p.edit().putString("key_$service", if (key.isBlank()) null else encrypt(key.trim())).apply()
+    /** Saves a key, encrypted. False if the phone's secure key store refused (rare, but it mustn't crash). */
+    fun setKey(service: String, key: String): Boolean = runCatching {
+        p.edit().putString("key_$service", if (key.isBlank()) null else encrypt(key.trim())).apply()
+    }.isSuccess
 
     fun ai() = AiSettings(service, key(), model(), url)
 

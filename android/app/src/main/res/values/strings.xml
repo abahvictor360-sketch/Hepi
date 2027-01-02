@@ -49,4 +49,12 @@
     <string name="about_version">Version %1$s</string>
     <string name="read_aloud">Read Hepi\'s replies aloud</string>
     <string name="guide_every">Guide me looks again at most every</string>
+    <string name="memory">Remember tasks and repeat them without the AI</string>
+    <string name="memory_hint">Ask for the same thing in the same app again and Hepi repeats the steps it took last time: free, quick and offline. Every step still gets the usual checks and approvals, and the AI takes over if the screen has changed. Memory stays on this phone.</string>
+    <string name="forget_memory">Forget remembered tasks</string>
+    <string name="pro_title">Hepi Pro</string>
+    <string name="license_key">Licence key</string>
+    <string name="license_hint">HEPI1.…</string>
+    <string name="use_license">Use this key</string>
+    <string name="buy_pro">Get Hepi Pro</string>
 </resources>

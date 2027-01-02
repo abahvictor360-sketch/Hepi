@@ -34,7 +34,10 @@ export async function capture(): Promise<Shot> {
 
 /** A close-up of part of the screen. region is in the pixel space of `shot`. */
 export async function zoom(region: [number, number, number, number], shot: Shot): Promise<Shot> {
-  const [x0, y0, x1, y1] = region;
+  // Keep the region on the screenshot, whatever numbers came in.
+  const clampX = (v: number) => Math.min(Math.max(v, 0), shot.width);
+  const clampY = (v: number) => Math.min(Math.max(v, 0), shot.height);
+  const [x0, y0, x1, y1] = [clampX(region[0]), clampY(region[1]), clampX(region[2]), clampY(region[3])];
   const phys = physicalSize();
   const full = await grab(phys.width, phys.height);
   const fs = full.getSize();
@@ -46,6 +49,8 @@ export async function zoom(region: [number, number, number, number], shot: Shot)
     width: Math.max(8, Math.round(Math.abs(x1 - x0) * sx)),
     height: Math.max(8, Math.round(Math.abs(y1 - y0) * sy)),
   };
+  rect.x = Math.min(rect.x, fs.width - 8);
+  rect.y = Math.min(rect.y, fs.height - 8);
   rect.width = Math.min(rect.width, fs.width - rect.x);
   rect.height = Math.min(rect.height, fs.height - rect.y);
   let crop = full.crop(rect);

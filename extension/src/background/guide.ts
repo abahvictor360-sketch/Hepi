@@ -1,4 +1,6 @@
 // Guide me: Hepi watches the page, explains what's there, predicts what's likely next, and suggests what to do.
+import { lockedMessage, planState } from "./plan";
+import { addSpend, getSpend, money } from "../shared/budget";
 import type Anthropic from "@anthropic-ai/sdk";
 import { snapshotToText } from "../shared/format";
 import { appendLog, getSettings } from "../shared/storage";
@@ -132,6 +134,12 @@ export class Guide {
 
       const settings = await getSettings();
       const client = makeModelClient(settings);
+      const plan = await planState();
+      const locked = (await lockedMessage("guide", plan)) ?? (client.local ? await lockedMessage("local", plan) : null);
+      if (locked) throw new Error(locked);
+      if (!client.local && settings.monthlyBudgetUsd > 0 && (await getSpend()).usd >= settings.monthlyBudgetUsd) {
+        throw new Error(`Guide me paused: this month's spending limit of ${money(settings.monthlyBudgetUsd)} is reached. You can raise it in settings.`);
+      }
       const image = client.vision ? await this.screenshot() : null;
       const content: Anthropic.Beta.BetaContentBlockParam[] = [];
       if (image) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } });
@@ -147,6 +155,7 @@ export class Guide {
         signal: this.abort.signal,
       });
       const cost = this.view.costUsd + res.costUsd;
+      await addSpend(res.costUsd);
       if (res.stopReason === "refusal") throw new Error("Claude declined to comment on this page.");
       const raw = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
       const parsed = parseGuide(raw, snap);

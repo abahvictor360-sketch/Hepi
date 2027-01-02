@@ -8,8 +8,22 @@ const BUTTON = { left: "1", middle: "2", right: "3" } as const;
 const WHEEL = { up: "4", down: "5", left: "6", right: "7" } as const;
 const MOD_KEY: Record<string, string> = { shift: "shift", ctrl: "ctrl", alt: "alt", super: "super" };
 
+/** The primary screen in X pixels (left, top, width, height): screenshots show only that screen. */
+export type Primary = () => { x: number; y: number; width: number; height: number } | null;
+
 export class LinuxInput implements InputDriver {
   private size: [number, number] | null = null;
+
+  /** primary: read fresh each time, so plugging in or moving a monitor doesn't send clicks to the wrong place. */
+  constructor(private primary: Primary = () => null) {}
+
+  /** The area that fractions of the screenshot map onto. */
+  private async area(): Promise<{ x: number; y: number; width: number; height: number }> {
+    const p = this.primary();
+    if (p && p.width > 1 && p.height > 1) return p;
+    const [width, height] = await this.geometry();
+    return { x: 0, y: 0, width, height };
+  }
 
   private async x(...args: string[]): Promise<string> {
     const { stdout } = await run("xdotool", args, { timeout: 15_000 });
@@ -35,9 +49,9 @@ export class LinuxInput implements InputDriver {
   }
 
   async move(fx: number, fy: number) {
-    const [w, h] = await this.geometry();
+    const a = await this.area();
     // No --sync: it waits for movement, so it hangs when the pointer is already there.
-    await this.x("mousemove", String(Math.round(fx * (w - 1))), String(Math.round(fy * (h - 1))));
+    await this.x("mousemove", String(a.x + Math.round(fx * (a.width - 1))), String(a.y + Math.round(fy * (a.height - 1))));
     await new Promise((r) => setTimeout(r, 30));
   }
 
@@ -92,8 +106,8 @@ export class LinuxInput implements InputDriver {
     const out = await this.x("getmouselocation", "--shell");
     const x = Number(/X=(\d+)/.exec(out)?.[1] ?? 0);
     const y = Number(/Y=(\d+)/.exec(out)?.[1] ?? 0);
-    const [w, h] = await this.geometry();
-    return [x / (w - 1), y / (h - 1)];
+    const a = await this.area();
+    return [(x - a.x) / (a.width - 1), (y - a.y) / (a.height - 1)];
   }
 
   close() {}

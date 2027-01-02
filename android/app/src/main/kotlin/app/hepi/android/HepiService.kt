@@ -11,6 +11,9 @@ import app.hepi.core.Device
 import app.hepi.core.DeviceAction
 import app.hepi.core.Guide
 import app.hepi.core.GuidePacer
+import app.hepi.core.Memory
+import app.hepi.core.Plan
+import app.hepi.core.Safety
 import app.hepi.core.Screen
 import app.hepi.core.makeClient
 import app.hepi.core.profileText
@@ -66,8 +69,17 @@ class HepiService : AccessibilityService(), Device {
             overlay.setRunning(true)
             try {
                 val client = makeClient(prefs.ai())
+                // Hepi Pro (only when the developer has turned the paywall on).
+                val plan = PlanStore(this@HepiService)
+                plan.refresh()
+                val st = plan.state()
+                if (prefs.service == "custom") Plan.lockedMessage(st, Plan.Feature.LOCAL)?.let { error(it) }
+                val memory = if (prefs.memory && Plan.Feature.MEMORY !in st.locked) prefs.recipes else null
+                // Repeats from memory are free: only a task that needs the AI counts against the free allowance.
+                val fromMemory = memory?.let { Memory.find(it.all(), reader.read().packageName, goal) } != null
+                if (!fromMemory) plan.useTask(st)?.let { error(it) }
                 val ctx = AgentContext(profileText(prefs.profile(), prefs.notes), rulesText(prefs.rules)) { prefs.mode }
-                withContext(Dispatchers.Default) { Agent(goal, client, this@HepiService, overlay, ctx).run() }
+                withContext(Dispatchers.Default) { Agent(goal, client, this@HepiService, overlay, ctx, memory = memory).run() }
             } catch (e: CancellationException) {
                 overlay.say("Stopped.")
             } catch (e: Exception) {
@@ -87,6 +99,8 @@ class HepiService : AccessibilityService(), Device {
         pacer = null
         if (!on) return overlay.guideState(false, "")
         val prefs = Prefs(this)
+        val locked = PlanStore(this).state().let { Plan.lockedMessage(it, Plan.Feature.GUIDE) ?: if (prefs.service == "custom") Plan.lockedMessage(it, Plan.Feature.LOCAL) else null }
+        if (locked != null) return overlay.guideState(false, locked)
         val p = GuidePacer(prefs.guideSeconds * 1000L)
         pacer = p
         overlay.guideState(true, "Guide me is on. I'll look when your screen changes.")
@@ -106,7 +120,10 @@ class HepiService : AccessibilityService(), Device {
                         overlay.guideState(false, "Guide me paused itself after ${p.unused} updates you didn't use, to save cost. Turn it on again any time.")
                         break
                     }
-                    if (s.nodes.isNotEmpty() && p.shouldLook(s)) {
+                    // Banking, payment, password and authenticator apps: Guide me says nothing and sends nothing.
+                    if (Safety.privateApp(s) != null) {
+                        overlay.guideState(true, "Guide me is quiet in ${s.appName.ifBlank { "this app" }}: Hepi stays out of banking, payment and password apps.")
+                    } else if (s.nodes.isNotEmpty() && p.shouldLook(s)) {
                         p.looked(s)
                         overlay.guideState(true, "Looking at your screen…")
                         try {

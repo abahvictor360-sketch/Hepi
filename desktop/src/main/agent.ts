@@ -4,6 +4,7 @@ import type { ControlMode, Need, Profile, SavedAnswer, Step, StepStatus, TaskVie
 import { COMPUTER_TOOLSET, CUSTOM_TOOLS, SYSTEM_PROMPT, betasFor, costOf, friendlyError, profileText, supportsFallbacks } from "./ai";
 import { ActionError, type ComputerDeps, type ShotLike, actionPoint, runComputerAction } from "./computer";
 import { checkComputerAction, describeAction } from "./safety";
+import { readCoordinate, toFraction } from "./scale";
 import type { Settings } from "./store";
 
 const MAX_TURNS = 60;
@@ -38,6 +39,10 @@ export class DesktopTask<S extends ShotLike> {
   private waiter: { id: string; resolve: (r: Reply) => void } | null = null;
   private stepId = 0;
   private approvedAll = false;
+  /** Spending past this asks first; each "keep going" allows one more task budget. */
+  private budgetAsk = 0;
+  /** How often each exact action was tried, to notice a task going round in circles. */
+  private tries = new Map<string, number>();
   private shot!: S;
 
   constructor(goal: string, private deps: TaskDeps<S>) {
@@ -104,6 +109,7 @@ export class DesktopTask<S extends ShotLike> {
           { signal: this.abort.signal },
         );
         this.view.costUsd += costOf(settings.model, res.usage);
+        if (!(await this.checkBudget(settings))) return this.done("I stopped here because this task reached your spending limit. Tell me to carry on if you'd like.");
         if (res.stop_reason === "refusal") throw new Error("Claude declined to help with this task.");
         // Keep the reply exactly as received: earlier turns must not change.
         this.messages.push({ role: "assistant", content: res.content as Anthropic.Beta.BetaContentBlockParam[] });
@@ -151,14 +157,48 @@ export class DesktopTask<S extends ShotLike> {
     }
   }
 
+  /** Past the task budget, asks whether to keep going. Stops the task if the person says no. */
+  private async checkBudget(settings: Settings): Promise<boolean> {
+    const budget = settings.taskBudgetUsd > 0 ? settings.taskBudgetUsd : 0;
+    if (!budget) return true;
+    if (!this.budgetAsk) this.budgetAsk = budget;
+    if (this.view.costUsd < this.budgetAsk) return true;
+    const r = await this.need({
+      kind: "approval",
+      title: `This task has cost about $${this.view.costUsd.toFixed(2)} so far`,
+      detail: `Your limit for one task is $${budget.toFixed(2)} (change it in Settings). Keep going for up to another $${budget.toFixed(2)}?`,
+      canApproveAll: false,
+    });
+    if (!r.approved) return false;
+    this.budgetAsk = this.view.costUsd + budget;
+    return true;
+  }
+
+  /** True when this exact action has been tried so often that the task is going round in circles. */
+  private stuck(use: ToolUse): boolean {
+    if (["screenshot", "zoom", "cursor_position", "wait"].includes(use.name)) return false;
+    const key = `${use.name} ${JSON.stringify(use.input ?? {})}`;
+    const n = (this.tries.get(key) ?? 0) + 1;
+    this.tries.set(key, n);
+    return n > 8;
+  }
+
   private async runTool(use: ToolUse): Promise<{ result: ToolResult; failed?: boolean; acted?: boolean; finish?: string }> {
     const input = (use.input ?? {}) as Record<string, unknown>;
+    if (this.stuck(use)) {
+      return { result: result(use, "Stopped: this exact step was tried many times without success.", true), finish: "I'm stuck: I kept trying the same step and it isn't working. Could you check the screen, or tell me another way to do this?" };
+    }
 
     if (use.toolset_name === "computer") {
       const member = use.name;
       const what = describeAction(member, input);
-      const point = actionPoint(member, input, this.shot);
-      const verdict = checkComputerAction(member, input, { mode: this.deps.mode(), approvedAll: this.approvedAll, point, ownWindow: this.deps.ownWindow() });
+      let point = actionPoint(member, input, this.shot);
+      // A click or scroll with no position lands where the pointer is now: check that spot too.
+      if (!point && /click|scroll|mouse_down|mouse_up/.test(member)) point = await this.deps.computer.input.cursor().catch(() => undefined);
+      // A drag has two ends; actionPoint gives where it lands, so check where it starts too.
+      const endC = member === "left_click_drag" ? readCoordinate(input.start_coordinate, this.shot.width, this.shot.height) : null;
+      const end = endC ? toFraction(endC[0], endC[1], this.shot.width, this.shot.height) : undefined;
+      const verdict = checkComputerAction(member, input, { mode: this.deps.mode(), approvedAll: this.approvedAll, point, end, ownWindow: this.deps.ownWindow() });
       const lookOnly = member === "screenshot" || member === "zoom" || member === "cursor_position" || member === "wait";
 
       if (verdict.decision === "block") {

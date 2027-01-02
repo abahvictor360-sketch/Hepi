@@ -37,3 +37,11 @@ export function snapshotToText(s: PageSnapshot): string {
   lines.push(`Page text (truncated):\n${s.text}`);
   return lines.join("\n");
 }
+
+/**
+ * Page text can't close Hepi's own wrappers: "</page>" in a page becomes "‹/page>", so the AI never
+ * mistakes page content for the person's request.
+ */
+export function neutralize(s: string): string {
+  return s.replace(/<(\/?)(page|page_text|search_results|my_rules|profile|site_notes|screen|documents|saved_answers)\b/gi, "‹$1$2");
+}

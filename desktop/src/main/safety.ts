@@ -5,7 +5,7 @@ import type { ControlMode } from "../shared/types";
 export type Verdict = { decision: "allow" } | { decision: "confirm"; reason: string } | { decision: "block"; reason: string };
 
 /** Members of the computer toolset that only look, never change anything. */
-export const LOOK_ONLY = new Set(["screenshot", "zoom", "cursor_position", "wait", "mouse_move"]);
+export const LOOK_ONLY = new Set(["screenshot", "zoom", "cursor_position", "wait"]);
 
 const CLICKS = new Set(["left_click", "right_click", "middle_click", "double_click", "triple_click", "left_click_drag", "left_mouse_down", "left_mouse_up"]);
 
@@ -57,6 +57,8 @@ export interface CheckContext {
   point?: [number, number];
   /** Hepi's own window, as fractions of the screen. Actions there are refused. */
   ownWindow?: { x0: number; y0: number; x1: number; y1: number };
+  /** Where a drag ends, as fractions of the screen. */
+  end?: [number, number];
 }
 
 export function checkComputerAction(member: string, input: Record<string, unknown>, ctx: CheckContext): Verdict {
@@ -64,10 +66,12 @@ export function checkComputerAction(member: string, input: Record<string, unknow
   if (ctx.mode === "watch") return { decision: "block", reason: "Hepi is in Watch mode, so it can only look at the screen, not use the mouse or keyboard." };
 
   const w = ctx.ownWindow;
-  const p = ctx.point;
-  if (w && p && p[0] >= w.x0 && p[0] <= w.x1 && p[1] >= w.y0 && p[1] <= w.y1) {
+  const inside = (p?: [number, number]) => Boolean(w && p && p[0] >= w.x0 && p[0] <= w.x1 && p[1] >= w.y0 && p[1] <= w.y1);
+  if (inside(ctx.point) || inside(ctx.end)) {
     return { decision: "block", reason: "That spot is the Hepi panel itself. Act on the app behind it, or scroll or move the window first." };
   }
+  // Moving the pointer changes nothing by itself (hover menus aside), so it needs no approval.
+  if (member === "mouse_move") return { decision: "allow" };
 
   if (member === "type") {
     const text = String(input.text ?? "");
@@ -115,7 +119,8 @@ export function describeAction(member: string, input: Record<string, unknown>): 
       return "Release the mouse button";
     case "type": {
       const t = String(input.text ?? "");
-      return `Type “${t.length > 120 ? t.slice(0, 117) + "…" : t}”`;
+      // The whole text, with line breaks shown, so nothing hides past the end of the card.
+      return `Type “${t.length > 600 ? t.slice(0, 597) + "…" : t}”`.replace(/\r?\n/g, " ⏎ ");
     }
     case "key":
       return `Press ${String(input.text ?? "")}${Number(input.repeat) > 1 ? ` ×${input.repeat}` : ""}`;

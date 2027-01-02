@@ -20,19 +20,26 @@ import kotlin.coroutines.resume
  */
 class ScreenReader(private val service: AccessibilityService) {
     private var nodes = mapOf<String, AccessibilityNodeInfo>()
+    /** What each element was called when the screen was read, to check it's still the same thing before acting. */
+    private var labels = mapOf<String, String>()
 
     fun read(): Screen {
         val root = appWindowRoot() ?: return Screen("", "", "", emptyList()).also { nodes = emptyMap() }
         val pkg = root.packageName?.toString().orEmpty()
         val out = mutableListOf<ScreenNode>()
         val map = mutableMapOf<String, AccessibilityNodeInfo>()
+        val names = mutableMapOf<String, String>()
         var title = ""
-        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+        val targetWords = HashMap<AccessibilityNodeInfo, String>()
+        // clicker: the nearest tappable ancestor, which is what a tap on this text really presses.
+        fun walk(n: AccessibilityNodeInfo, depth: Int, clicker: AccessibilityNodeInfo?) {
             if (depth > 40 || out.size >= 400) return
             if (!n.isVisibleToUser) return
             val cls = n.className?.toString().orEmpty()
             val text = n.text?.toString().orEmpty().trim()
             val desc = n.contentDescription?.toString().orEmpty().trim()
+            // A "→" button whose description says "Send": keep the description where the safety check sees it.
+            val descHint = if (text.isNotEmpty() && desc.isNotEmpty() && desc != text) desc else ""
             val hint = n.hintText?.toString().orEmpty().trim()
             val labelledBy = n.labeledBy?.text?.toString().orEmpty().trim()
             val editable = n.isEditable
@@ -46,12 +53,15 @@ class ScreenReader(private val service: AccessibilityService) {
                     // AI knows what the button does and the safety check sees "Pay" or "Send".
                     else -> text.ifEmpty { desc }.ifEmpty { labelledBy }.ifEmpty { if (n.isClickable) innerText(n) else "" }.ifEmpty { resourceName(n) }
                 }
+                val target = if (!n.isClickable && clicker != null) targetWords.getOrPut(clicker) {
+                    (clicker.text ?: clicker.contentDescription)?.toString()?.trim().orEmpty().ifEmpty { innerText(clicker) }
+                } else ""
                 out += ScreenNode(
                     id = id,
                     role = roleOf(cls, n),
                     label = label.take(300),
                     text = if (editable && !n.isPassword) text else "",
-                    hint = hint,
+                    hint = hint.ifEmpty { descHint },
                     editable = editable,
                     clickable = n.isClickable,
                     checkable = n.isCheckable,
@@ -60,13 +70,17 @@ class ScreenReader(private val service: AccessibilityService) {
                     password = n.isPassword,
                     enabled = n.isEnabled,
                     focused = n.isFocused,
+                    target = target.take(120),
                 )
                 map[id] = n
+                names[id] = label
             }
-            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
+            val nextClicker = if (n.isClickable && n.isEnabled) n else clicker
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1, nextClicker) }
         }
-        walk(root, 0)
+        walk(root, 0, null)
         nodes = map
+        labels = names
         val app = runCatching { service.packageManager.getApplicationLabel(service.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
         return Screen(pkg, app, title.ifEmpty { root.paneTitle?.toString().orEmpty() }, out)
     }
@@ -122,20 +136,21 @@ class ScreenReader(private val service: AccessibilityService) {
     /** Carries out an action. Throws with a plain-language reason if it can't. */
     suspend fun perform(a: DeviceAction, hidePanel: suspend (Boolean) -> Unit): String = when (a) {
         is DeviceAction.Tap -> {
-            val n = nodes[a.id] ?: error("That element isn't on the screen any more.")
+            val n = fresh(a.id)
             val target = clickableSelfOrParent(n)
             if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) "Tapped \"${label(n)}\"."
             else {
                 // Some apps draw their own buttons: tap the middle of it like a finger would.
                 val r = Rect().also { n.getBoundsInScreen(it) }
-                hidePanel(true)
-                val ok = gesture(r.exactCenterX(), r.exactCenterY(), r.exactCenterX(), r.exactCenterY(), 60)
-                hidePanel(false)
+                val dm = service.resources.displayMetrics
+                val x = r.exactCenterX().coerceIn(1f, dm.widthPixels - 1f)
+                val y = r.exactCenterY().coerceIn(1f, dm.heightPixels - 1f)
+                val ok = withPanelHidden(hidePanel) { gesture(x, y, x, y, 60) }
                 if (ok) "Tapped \"${label(n)}\"." else error("Couldn't tap \"${label(n)}\".")
             }
         }
         is DeviceAction.Type -> {
-            val n = nodes[a.id] ?: error("That text box isn't on the screen any more.")
+            val n = fresh(a.id)
             if (n.isPassword) error("Hepi never types passwords.")
             n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, a.text) }
@@ -149,15 +164,37 @@ class ScreenReader(private val service: AccessibilityService) {
                 val dm = service.resources.displayMetrics
                 val x = dm.widthPixels / 2f
                 val (y1, y2) = if (a.down) dm.heightPixels * 0.7f to dm.heightPixels * 0.3f else dm.heightPixels * 0.3f to dm.heightPixels * 0.7f
-                hidePanel(true)
-                val ok = gesture(x, y1, x, y2, 350)
-                hidePanel(false)
+                val ok = withPanelHidden(hidePanel) { gesture(x, y1, x, y2, 350) }
                 if (ok) "Scrolled ${if (a.down) "down" else "up"}." else error("Couldn't scroll here.")
             }
         }
         DeviceAction.Back -> if (service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) "Pressed Back." else error("Back didn't work.")
         DeviceAction.Home -> if (service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)) "Went to the home screen." else error("Home didn't work.")
         is DeviceAction.OpenApp -> openApp(a.name)
+    }
+
+    /**
+     * The element as it is now. It must still be on screen and still be the same thing: in a scrolling
+     * list a recycled row can show something else, and the safety check approved the old one.
+     */
+    private fun fresh(id: String): AccessibilityNodeInfo {
+        val n = nodes[id] ?: error("That element isn't on the screen any more.")
+        if (!n.refresh() || !n.isVisibleToUser) error("That element isn't on the screen any more. Look again.")
+        val now = (if (n.isEditable) null else (n.text ?: n.contentDescription))?.toString()?.trim().orEmpty()
+        val then = labels[id].orEmpty()
+        if (now.isNotEmpty() && then.isNotEmpty() && now != then && !then.contains(now) && !now.contains(then)) error("That part of the screen changed (it now says \"${now.take(40)}\"). Look again.")
+        return n
+    }
+
+    /** Hides Hepi for a finger-like gesture, waits a frame so the tap can't land on Hepi, and always shows it again. */
+    private suspend fun <T> withPanelHidden(hidePanel: suspend (Boolean) -> Unit, block: suspend () -> T): T {
+        hidePanel(true)
+        try {
+            kotlinx.coroutines.delay(120)
+            return block()
+        } finally {
+            hidePanel(false)
+        }
     }
 
     fun apps(): List<String> {
@@ -169,6 +206,7 @@ class ScreenReader(private val service: AccessibilityService) {
     private fun openApp(name: String): String {
         val pm = service.packageManager
         val wanted = name.trim().lowercase()
+        if (wanted.isEmpty()) error("Say which app to open.")
         val all = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         val match = all.firstOrNull { it.loadLabel(pm).toString().lowercase() == wanted }
             ?: all.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(wanted) }

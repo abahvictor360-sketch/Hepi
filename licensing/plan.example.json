@@ -1,0 +1,9 @@
+{
+  "paywall": true,
+  "pro": ["research", "guide", "memory", "computer"],
+  "freeTasksPerDay": 10,
+  "buyUrl": "https://letvicdoit.com/hepi/pro",
+  "message": "Hepi Pro: unlimited tasks, deep research, Guide me and memory.",
+  "validDays": 45,
+  "revoked": []
+}

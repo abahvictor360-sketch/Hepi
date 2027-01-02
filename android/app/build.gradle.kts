@@ -13,7 +13,15 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        // Hepi Pro: the developer's public key and plan address, from ../../licensing (see its README).
+        // An empty key (the default) means the paywall can never turn on.
+        fun planFile(name: String) = rootProject.file("../licensing/$name").takeIf { it.exists() }?.readText()?.trim().orEmpty()
+        val planKey = System.getenv("HEPI_PLAN_PUBLIC_KEY") ?: planFile("public-key.txt")
+        val planUrl = System.getenv("HEPI_PLAN_URL") ?: planFile("plan-url.txt")
+        buildConfigField("String", "PLAN_KEY", "\"${planKey.replace("\"", "")}\"")
+        buildConfigField("String", "PLAN_URL", "\"${planUrl.replace("\"", "")}\"")
     }
+    buildFeatures { buildConfig = true }
 
     buildTypes {
         release {

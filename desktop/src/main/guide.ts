@@ -20,6 +20,8 @@ export interface GuideDeps {
   onChange(v: GuideView): void;
   /** True while a task is running: Guide waits so the two don't talk over each other. */
   busy(): boolean;
+  /** Hepi Pro: a message when Guide me is kept for Pro, else null. */
+  locked?(): Promise<string | null>;
 }
 
 export class ScreenGuide {
@@ -87,6 +89,8 @@ export class ScreenGuide {
     const settings = this.deps.settings();
     try {
       if (!settings.apiKey) throw new Error("Add your Claude API key in Hepi settings first.");
+      const locked = await this.deps.locked?.();
+      if (locked) throw new Error(locked);
       const shot = await this.deps.capture();
       this.abort = new AbortController();
       const res = await this.deps.client(settings).beta.messages.create(

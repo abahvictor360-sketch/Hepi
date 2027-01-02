@@ -56,7 +56,8 @@ export class Panel {
   constructor(private send: (msg: ToBackground) => void) {
     this.host = document.createElement("div");
     this.host.id = HEPI_HOST_ID;
-    this.shadow = this.host.attachShadow({ mode: "open" });
+    // Closed, so the web page's own scripts can't read the panel or press its buttons.
+    this.shadow = this.host.attachShadow({ mode: __HEPI_TEST__ ? "open" : "closed" });
     const start = this.loadPosition();
     this.sx = new Spring(start.x, { response: 0.4 });
     this.sy = new Spring(start.y, { response: 0.4 });
@@ -129,15 +130,17 @@ export class Panel {
     this.livePolite = lives[0];
     this.liveAssertive = lives[1];
 
-    this.modeGroup.addEventListener("change", (e) => this.send({ type: "setMode", mode: (e.target as HTMLInputElement).value as ControlMode }));
+    // Only real clicks and key presses count: a page script can't approve, start tasks or change the mode.
+    this.modeGroup.addEventListener("change", (e) => e.isTrusted && this.send({ type: "setMode", mode: (e.target as HTMLInputElement).value as ControlMode }));
     $<HTMLFormElement>(".composer").addEventListener("submit", (e) => {
+      if (!e.isTrusted) return e.preventDefault();
       e.preventDefault();
       const text = this.composer.value.trim();
       if (!text) return;
       this.composer.value = "";
       this.startTask(text);
     });
-    root.addEventListener("click", (e) => this.onClick(e));
+    root.addEventListener("click", (e) => e.isTrusted && this.onClick(e));
     this.setupDrag();
 
     // Esc stops a running task. Only while Hepi is working, so normal Esc keeps working on sites.

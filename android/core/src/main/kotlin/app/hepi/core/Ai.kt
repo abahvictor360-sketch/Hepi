@@ -24,25 +24,27 @@ data class AiReply(val blocks: List<Block>, val stopReason: String)
 
 interface AiClient {
     val label: String
+    /** Whether the model can look at pictures. */
+    val vision: Boolean get() = true
     suspend fun create(system: String, tools: List<Tool>, messages: List<Msg>): AiReply
 }
 
 class AiError(message: String) : Exception(message)
 
 /** The services Hepi for Android can use. Same list as the browser extension. */
-data class Service(val id: String, val name: String, val url: String, val model: String, val keyPage: String, val openaiStyle: Boolean = false)
+data class Service(val id: String, val name: String, val url: String, val model: String, val keyPage: String, val openaiStyle: Boolean = false, val vision: Boolean = true)
 
 object Services {
     val ALL = listOf(
         Service("claude", "Claude (Anthropic)", "https://api.anthropic.com", "claude-opus-5-5", "https://console.anthropic.com/settings/keys"),
         Service("openai", "OpenAI", "https://api.openai.com/v1", "gpt-5-mini", "https://platform.openai.com/api-keys", openaiStyle = true),
         Service("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", "https://aistudio.google.com/apikey"),
-        Service("groq", "Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "https://console.groq.com/keys"),
+        Service("groq", "Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "https://console.groq.com/keys", vision = false),
         Service("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-5-mini", "https://openrouter.ai/keys"),
         Service("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-medium-latest", "https://console.mistral.ai/api-keys"),
-        Service("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", "https://platform.deepseek.com/api_keys"),
+        Service("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", "https://platform.deepseek.com/api_keys", vision = false),
         Service("xai", "xAI (Grok)", "https://api.x.ai/v1", "grok-4-latest", "https://console.x.ai"),
-        Service("custom", "Your own server (e.g. Ollama on your computer)", "", "qwen3:8b", ""),
+        Service("custom", "Your own server (e.g. Ollama on your computer)", "", "qwen3:8b", "", vision = false),
     )
 
     fun byId(id: String): Service = ALL.firstOrNull { it.id == id } ?: ALL[0]
@@ -86,6 +88,25 @@ val RealHttp = Http { url, headers, body ->
     }
 }
 
+/**
+ * Runs a blocking request so that Stop works straight away: the task stops waiting at once, and the
+ * request finishes (or times out) on its own thread.
+ */
+private suspend fun <T> cancellable(block: () -> T): T = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+    val t = kotlin.concurrent.thread(isDaemon = true, name = "hepi-http") {
+        val r = runCatching(block)
+        if (cont.isActive) r.fold({ cont.resumeWith(Result.success(it)) }, { cont.resumeWith(Result.failure(it)) })
+    }
+    cont.invokeOnCancellation { t.interrupt() }
+}
+
+/** Reads a reply, with a plain message when the server sent something that isn't JSON (a login page, for example). */
+private fun json(service: String, text: String): JSONObject = try {
+    JSONObject(text)
+} catch (e: org.json.JSONException) {
+    throw AiError("$service sent back something Hepi couldn't read. Check the address and your internet connection (some Wi-Fi asks you to sign in first).")
+}
+
 private fun friendly(service: String, code: Int, body: String): AiError {
     val detail = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty().take(200)
     return AiError(
@@ -110,11 +131,12 @@ class ClaudeClient(private val key: String, private val model: String, private v
             .put("model", model)
             .put("max_tokens", 8000)
             .put("system", system)
-            .put("tools", JSONArray(tools.map { JSONObject().put("name", it.name).put("description", it.description).put("input_schema", it.schema) }))
             .put("messages", JSONArray(messages.map { m -> JSONObject().put("role", m.role).put("content", JSONArray(m.blocks.map(::toClaude))) }))
-        val (code, text) = http.post("$base/v1/messages", mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01", "content-type" to "application/json"), body.toString())
+        // Services refuse an empty tool list, so it's left out when there are none (Guide me).
+        if (tools.isNotEmpty()) body.put("tools", JSONArray(tools.map { JSONObject().put("name", it.name).put("description", it.description).put("input_schema", it.schema) }))
+        val (code, text) = cancellable { http.post("$base/v1/messages", mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01", "content-type" to "application/json"), body.toString()) }
         if (code !in 200..299) throw friendly("Claude", code, text)
-        val j = JSONObject(text)
+        val j = json("Claude", text)
         val out = mutableListOf<Block>()
         val content = j.getJSONArray("content")
         for (i in 0 until content.length()) {
@@ -137,7 +159,7 @@ class ClaudeClient(private val key: String, private val model: String, private v
 
 // ---------- OpenAI-compatible services ----------
 
-class OpenAiClient(private val service: Service, private val key: String, private val model: String, private val baseUrl: String = service.url, private val http: Http = RealHttp) : AiClient {
+class OpenAiClient(private val service: Service, private val key: String, private val model: String, private val baseUrl: String = service.url, private val http: Http = RealHttp, override val vision: Boolean = service.vision) : AiClient {
     override val label = "$model (${service.name.substringBefore(" (")})"
 
     override suspend fun create(system: String, tools: List<Tool>, messages: List<Msg>): AiReply {
@@ -166,16 +188,17 @@ class OpenAiClient(private val service: Service, private val key: String, privat
         val body = JSONObject()
             .put("model", model)
             .put("messages", msgs)
-            .put("tools", JSONArray(tools.map { JSONObject().put("type", "function").put("function", JSONObject().put("name", it.name).put("description", it.description).put("parameters", it.schema)) }))
+        if (tools.isNotEmpty()) body.put("tools", JSONArray(tools.map { JSONObject().put("type", "function").put("function", JSONObject().put("name", it.name).put("description", it.description).put("parameters", it.schema)) }))
         if (service.openaiStyle) body.put("max_completion_tokens", 8000) else body.put("max_tokens", 8000).put("temperature", 0.2)
         val headers = mutableMapOf("content-type" to "application/json")
         if (key.isNotBlank()) headers["authorization"] = "Bearer $key"
         if (service.id == "openrouter") headers["x-title"] = "Hepi"
         val url = "${baseUrl.trimEnd('/')}/chat/completions"
         if (!url.startsWith("http")) throw AiError("Add the address of your AI server in Hepi's settings.")
-        val (code, text) = http.post(url, headers, body.toString())
+        val (code, text) = cancellable { http.post(url, headers, body.toString()) }
         if (code !in 200..299) throw friendly(service.name.substringBefore(" ("), code, text)
-        val choice = JSONObject(text).getJSONArray("choices").getJSONObject(0)
+        val choice = json(service.name.substringBefore(" ("), text).optJSONArray("choices")?.optJSONObject(0)
+            ?: throw AiError("${service.name.substringBefore(" (")} sent an empty reply. Try again, or pick another model.")
         val message = choice.getJSONObject("message")
         val out = mutableListOf<Block>()
         val content = message.optString("content", "").takeIf { it != "null" }.orEmpty()
@@ -202,5 +225,7 @@ fun makeClient(s: AiSettings, http: Http = RealHttp): AiClient {
         return ClaudeClient(s.key.trim(), model, http)
     }
     if (svc.id != "custom" && s.key.isBlank()) throw AiError("Add your ${svc.name} key in Hepi's settings.")
-    return OpenAiClient(svc, s.key.trim(), model, if (svc.id == "custom") s.url.trim() else svc.url, http)
+    // Pictures need a model that can see: the service's default says, and well-known vision model names too.
+    val vision = svc.vision && s.model.isBlank() || Regex("vision|\\bvl\\b|-vl|llava|gemma-?3|llama-?4|gpt-4o|gpt-4\\.1|gpt-5|qwen2\\.5-?vl|qwen3-vl|minicpm-v|pixtral|grok-4|gemini|claude", RegexOption.IGNORE_CASE).containsMatchIn(model)
+    return OpenAiClient(svc, s.key.trim(), model, if (svc.id == "custom") s.url.trim() else svc.url, http, vision)
 }

@@ -86,7 +86,11 @@ class Overlay(
         wm.addView(bubble, bubbleParams)
     }
 
+    /** Set when the service is turned off: nothing may touch the windows after that. */
+    @Volatile private var destroyed = false
+
     fun hide() {
+        destroyed = true
         runCatching { wm.removeView(bubble) }
         if (panelShown) runCatching { wm.removeView(panel) }
         panelShown = false
@@ -184,12 +188,12 @@ class Overlay(
             panelParams.gravity = Gravity.END or Gravity.BOTTOM
             panelParams.x = dp(12); panelParams.y = dp(24)
             setFocusable(!running)
-            wm.addView(panel, panelParams)
+            if (runCatching { wm.addView(panel, panelParams) }.isFailure) return
             panelShown = true
             bubble.visibility = View.GONE
             bubble.contentDescription = "Open Hepi assistant"
         } else if (!open && panelShown) {
-            wm.removeView(panel)
+            runCatching { wm.removeView(panel) }
             panelShown = false
             bubble.visibility = View.VISIBLE
         }
@@ -197,7 +201,7 @@ class Overlay(
 
     private fun setFocusable(on: Boolean) {
         panelParams.flags = if (on) WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL else WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        if (panelShown) wm.updateViewLayout(panel, panelParams)
+        if (panelShown) runCatching { wm.updateViewLayout(panel, panelParams) }
     }
 
     private fun submit() {
@@ -273,7 +277,7 @@ class Overlay(
     // ---------- Read aloud ----------
 
     private fun speak(text: String) {
-        if (!readAloud()) return
+        if (destroyed || !readAloud()) return
         val clean = text.replace(Regex("[*_#`>]"), "").take(3000)
         val engine = tts
         if (engine == null) {
@@ -433,7 +437,7 @@ class Overlay(
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
     private fun color(v: Long) = v.toInt()
     private val main = Handler(Looper.getMainLooper())
-    private fun post(block: () -> Unit) { main.post(block) }
+    private fun post(block: () -> Unit) { main.post { if (!destroyed) runCatching(block) } }
 
     private fun params(w: Int, h: Int, focusable: Boolean) = WindowManager.LayoutParams(
         dp(w), dp(h),

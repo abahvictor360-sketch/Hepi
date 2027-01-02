@@ -66,3 +66,5 @@ Buttons: **Agree and open settings** / **No thanks**.
 - `targetSdk` 36, no `SYSTEM_ALERT_WINDOW` (the bubble is an accessibility overlay), only INTERNET and RECORD_AUDIO permissions.
 - A privacy policy URL is required: say the same as sections 1 and 4.
 - Plain HTTP is allowed only for the user's own AI server on their network; all services use HTTPS.
+- Task memory stays on the phone (steps and short texts typed during a task, never from banking or password apps). Mention it in the privacy policy.
+- Hepi Pro: if you turn on the paywall (see `licensing/README.md`), the app reads a small plan file from your website about twice a day (no personal data sent), and Google Play's Payments policy applies to selling Pro inside the app. Update the Data safety form and listing before you turn it on.

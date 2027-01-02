@@ -174,7 +174,7 @@ describe("agent loop", () => {
     const log: string[] = [];
     let task!: DesktopTask<ShotLike>;
     task = new DesktopTask<ShotLike>("Do it", {
-      settings: () => ({ apiKey: "k", model: "claude-opus-5-5", mode, guideIntervalSec: 30, apiBaseUrl: "", browserSetupDismissed: false }),
+      settings: () => ({ apiKey: "k", model: "claude-opus-5-5", mode, guideIntervalSec: 30, apiBaseUrl: "", browserSetupDismissed: false, taskBudgetUsd: 1 }),
       profile: () => EMPTY_PROFILE,
       savedAnswers: () => [],
       saveAnswer: () => {},
@@ -190,6 +190,22 @@ describe("agent loop", () => {
     });
     return { done: task.run().then(() => task.view), seen, log };
   }
+
+  it("gives up on a step repeated over and over", async () => {
+    const same = { content: [tu("a", "key", { text: "Tab" })], stop_reason: "tool_use" } as Resp;
+    const { done } = run(Array.from({ length: 12 }, () => same), "auto");
+    const v = await done;
+    expect(v.status).toBe("done");
+    expect(v.summary).toMatch(/stuck/);
+  });
+
+  it("keeps the panel out of mouse moves and drags", () => {
+    const own = { x0: 0.8, y0: 0.8, x1: 1, y1: 1 };
+    expect(checkComputerAction("mouse_move", {}, { mode: "auto", approvedAll: false, point: [0.9, 0.9], ownWindow: own }).decision).toBe("block");
+    expect(checkComputerAction("mouse_move", {}, { mode: "watch", approvedAll: false, point: [0.1, 0.1] }).decision).toBe("block");
+    expect(checkComputerAction("mouse_move", {}, { mode: "confirm", approvedAll: false, point: [0.1, 0.1] }).decision).toBe("allow");
+    expect(checkComputerAction("left_click_drag", {}, { mode: "auto", approvedAll: false, point: [0.1, 0.1], end: [0.9, 0.9], ownWindow: own }).decision).toBe("block");
+  });
 
   it("stops a batch at the first failure and marks the rest as not executed", async () => {
     const { done, seen, log } = run(

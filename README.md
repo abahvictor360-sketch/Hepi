@@ -17,6 +17,12 @@ Phase 2 has started: **Hepi Desktop** is in [desktop/](desktop/). It's an always
 
 **Hepi for Android** is in [android/](android/): a bubble over every app that reads the screen and taps, types and scrolls for you through Android's accessibility features, with the same safety rules. See [android/README.md](android/README.md) and the Google Play guide [docs/ANDROID_PLAY.md](docs/ANDROID_PLAY.md).
 
+**Task memory:** when Hepi finishes a task, it remembers the steps. Ask for the same thing on the same site, or in the same app on Android, and it repeats them without calling the AI, so a repeat is free, quick and works offline. Every remembered step still goes through the safety checks and approvals, and the AI takes over if the page or screen has changed.
+
+**Spending limits:** Hepi asks before one task costs more than your limit ($1 by default) and can stop for the month at a cap you set. It also notices when it's going round in circles and stops to ask you.
+
+**Hepi Pro (off for now):** a paywall you can switch on later without a database. Sign a small plan file, put it on your website, and free users are asked to upgrade for the features you choose. Licence keys are checked offline. Until then everything is free. See [licensing/README.md](licensing/README.md).
+
 Using Grok, online or on your own server: [docs/GROK.md](docs/GROK.md).
 
 The logo and icons are in [brand/](brand/).

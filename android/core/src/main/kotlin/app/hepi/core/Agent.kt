@@ -72,45 +72,83 @@ class Agent(
     private val ctx: AgentContext,
     private val maxTurns: Int = 30,
     private val settle: Long = 700,
+    /** Task memory; null when it's off (or kept for Hepi Pro). */
+    private val memory: RecipeBook? = null,
 ) {
+    /** Steps that worked, remembered when the task finishes. */
+    private val recorded = mutableListOf<Memory.Step>()
+    private var startApp = ""
     private val messages = mutableListOf<Msg>()
     private val handedOver = mutableSetOf<String>()
     private var pendingImage: Block.Image? = null
+    /** How often each action was tried on the same screen: a loop detector. */
+    private val tries = mutableMapOf<String, Int>()
 
-    suspend fun run(): String {
+    suspend fun run(): String = try {
+        loop()
+    } catch (e: Stuck) {
+        val msg = "I'm stuck: the same step isn't working. Could you do this part, or tell me what to try instead?"
+        ui.say(msg)
+        msg
+    }
+
+    private class Stuck : Exception()
+
+    private suspend fun loop(): String {
         ui.status("Looking at the screen…")
         var screen = look()
+        startApp = screen.packageName
+        // Done this before in this app? Repeat it from memory, without the AI.
+        var note = ""
+        val recipe = memory?.let { Memory.find(it.all(), screen.packageName, goal) }
+        if (recipe != null) {
+            val (done, s, n) = replay(recipe, screen)
+            if (done) return recipe.summary.ifBlank { "Done." }
+            screen = s
+            note = n
+        }
         messages += Msg(
             "user",
-            listOf(Block.Text("${ctx.profile}\n${ctx.rules}Control mode: ${ctx.mode().name.lowercase()}.\n<screen>\n${ScreenText.render(screen)}</screen>\n\nMy request: $goal")),
+            listOf(Block.Text("${ctx.profile}\n${ctx.rules}Control mode: ${ctx.mode().name.lowercase()}.\n<screen>\n${ScreenText.render(screen)}</screen>\n\n$note" + "My request: $goal")),
         )
         for (turn in 0 until maxTurns) {
             ui.status(if (turn == 0) "Thinking…" else "Deciding the next step…")
-            val reply = client.create(HepiTools.SYSTEM, HepiTools.ALL, messages)
+            val reply = client.create(HepiTools.SYSTEM, if (client.vision) HepiTools.ALL else HepiTools.ALL.filter { it.name != "look_at_screen" }, messages)
             messages += Msg("assistant", reply.blocks)
             val text = reply.blocks.filterIsInstance<Block.Text>().joinToString("\n\n") { it.text.trim() }.trim()
             val uses = reply.blocks.filterIsInstance<Block.ToolUse>()
             if (uses.isEmpty()) {
                 if (reply.stopReason == "max_tokens") throw AiError("The reply was too long. Try a simpler request.")
                 if (text.isNotBlank()) ui.say(text)
+                keep(text.ifBlank { "Done." })
                 return text.ifBlank { "Done." }
             }
             if (text.isNotBlank()) ui.say(text)
 
             val results = mutableListOf<Block>()
             var acted = false
+            var moved = false // a tap, scroll or app switch: the screen may be different now
             var finished: String? = null
             for (u in uses) {
                 if (finished != null) {
                     results += Block.ToolResult(u.id, "Not run: the task was already finished.", true)
                     continue
                 }
+                // After a tap, scroll or app switch the screen may have changed: checking later steps against the old
+                // screen could tap the wrong thing, so they wait for the fresh look.
+                if (moved && u.name != "finish") {
+                    results += Block.ToolResult(u.id, "Not run: the screen may have changed after an earlier step. Look at the new screen first.", true)
+                    continue
+                }
                 val r = runTool(u, screen)
                 results += r.result
+                if (r.acted && !r.result.isError) Memory.record(u.name, u.input, screen, describeUse(u, screen))?.let { recorded += it }
                 if (r.acted) acted = true
+                if (r.acted && u.name != "type_text") moved = true
                 if (r.finish != null) finished = r.finish
             }
             if (finished != null) {
+                keep(finished.ifBlank { "Done." })
                 if (finished.isNotBlank()) ui.say(finished)
                 return finished.ifBlank { "Done." }
             }
@@ -132,6 +170,61 @@ class Agent(
         }
         ui.say("I stopped after many steps to be safe. You can ask me to carry on.")
         return "Stopped after many steps."
+    }
+
+    private fun describeUse(u: Block.ToolUse, s: Screen): String {
+        val label = s.node(u.input.optString("element_id"))?.label?.take(50)
+        return when (u.name) {
+            "tap" -> "Tap \"$label\""
+            "type_text" -> "Type in \"$label\""
+            "open_app" -> "Open ${u.input.optString("name")}"
+            else -> u.name.replace('_', ' ')
+        }
+    }
+
+    /** Remembers how this task was done, if it did something. */
+    private fun keep(summary: String) {
+        val book = memory ?: return
+        if (recorded.isEmpty() || startApp.isBlank()) return
+        val key = Memory.goalKey(goal)
+        if (key.isBlank()) return
+        book.put(Memory.save(book.all(), Memory.Recipe(startApp, goal.take(300), key, recorded.take(60), summary.take(500))))
+    }
+
+    /**
+     * Repeats a remembered task with the usual checks and approvals. Stops at the first step that
+     * doesn't fit the screen and hands over to the AI with a note of what's done.
+     */
+    private suspend fun replay(recipe: Memory.Recipe, first: Screen): Triple<Boolean, Screen, String> {
+        var screen = first
+        val did = mutableListOf<String>()
+        ui.step("Repeating how this was done before", "From memory: no AI needed unless something changed", "working")
+        fun handOver(why: String): Triple<Boolean, Screen, String> {
+            ui.step("Repeating how this was done before", if (did.isEmpty()) "Memory didn't fit ($why)" else "${did.size} steps from memory; the AI takes it from here", if (did.isEmpty()) "skipped" else "done")
+            val note = if (did.isEmpty()) "" else ScreenText.clean("Hepi already repeated these steps from an earlier run: ${did.mapIndexed { i, t -> "${i + 1}. $t" }.joinToString(" ")}. The next remembered step didn't fit ($why). Carry on from the screen as it is now and don't redo them.") + "\n\n"
+            return Triple(false, screen, note)
+        }
+        for ((i, step) in recipe.steps.withIndex()) {
+            if (step.aiText) return handOver("the next text is written fresh each time")
+            val input = JSONObject(step.input.toString())
+            if (step.label.isNotBlank()) {
+                val node = Memory.match(screen, step.role, step.label) ?: return handOver("\"${step.label.take(40)}\" isn't on the screen")
+                input.put("element_id", node.id)
+            }
+            val u = Block.ToolUse("memory_$i", step.tool, input)
+            val r = runTool(u, screen)
+            if (r.result.isError) return handOver(r.result.content.take(120))
+            Memory.record(u.name, u.input, screen, step.title)?.let { recorded += it }
+            did += step.title
+            if (r.acted) {
+                delay(settle)
+                screen = look()
+            }
+        }
+        memory?.let { b -> b.put(b.all().map { if (it.app == recipe.app && it.goalKey == recipe.goalKey) it.copy(uses = it.uses + 1) else it }) }
+        ui.step("Repeating how this was done before", "${did.size} steps from memory, no AI used", "done")
+        ui.say("${recipe.summary.ifBlank { "Done." }}\n\nDone from memory of an earlier run, without the AI.")
+        return Triple(true, screen, "")
     }
 
     private suspend fun look(): Screen {
@@ -182,6 +275,7 @@ class Agent(
                     ui.step("Look at the screen", "Not on a screen with $it", "skipped")
                     return fail("Hepi doesn't take pictures of screens with $it. Work from the element list, or hand over.")
                 }
+                if (!client.vision) return fail("This AI model can't look at pictures. Work from the element list, or ask the user to switch to a model that can.")
                 ui.status("Looking at the screen…")
                 val jpeg = device.screenshot() ?: return fail("Couldn't take a picture of this screen (it needs Android 11 or later, and some apps block pictures). Work from the element list.")
                 ui.step("Looked at the screen", "", "done")
@@ -192,6 +286,15 @@ class Agent(
             else -> return fail("Unknown tool ${u.name}.")
         }
 
+        // Stuck? The same action on the same screen, again and again, means it isn't working.
+        val key = "${u.name}|${u.input}|${screen.packageName}|${screen.title}|${screen.nodes.joinToString("|") { it.label.take(30) }.hashCode()}"
+        val n = (tries[key] ?: 0) + 1
+        tries[key] = n
+        if (n >= 3) {
+            ui.step(describe(action, screen), "Tried ${n - 1} times already; skipped", "skipped")
+            if (n >= 4) throw Stuck()
+            return fail("You've already tried this ${n - 1} times and the screen didn't change. Don't repeat it: try something different, ask_user, or finish.")
+        }
         val label = describe(action, screen)
         when (val v = Safety.check(action, screen, ctx.mode())) {
             is Verdict.Block -> {

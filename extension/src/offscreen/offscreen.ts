@@ -1,5 +1,6 @@
 // Hidden extension page that turns speech into text.
 // Runs Whisper inside the browser (downloaded once, then works offline), or sends audio to a speech server the user chose.
+import { isPrivateHost } from "../shared/net";
 import { base64ToBytes, encodeWav, int16ToFloat, mixToMono, SPEECH_RATE, tidyTranscript } from "../shared/audio";
 import type { AudioSource } from "../shared/types";
 
@@ -34,7 +35,16 @@ async function toSamples(src: AudioSource, maxSeconds: number): Promise<Float32A
   } else {
     let buf: ArrayBuffer;
     if (src.kind === "url") {
-      const res = await fetch(src.url, { credentials: "include" });
+      // Only ordinary web addresses, never the person's own network, and without their cookies: the
+      // address comes from the page. Anything else is recorded while it plays instead.
+      let u: URL;
+      try {
+        u = new URL(src.url);
+      } catch {
+        throw Object.assign(new Error("That audio address isn't valid."), { retry: true });
+      }
+      if (!/^https?:$/.test(u.protocol) || isPrivateHost(u.hostname)) throw Object.assign(new Error("Hepi records this audio instead of downloading it."), { retry: true });
+      const res = await fetch(u.href, { credentials: "omit" });
       if (!res.ok) throw Object.assign(new Error(`The site refused to send the audio (${res.status}).`), { retry: true });
       buf = await res.arrayBuffer();
     } else {

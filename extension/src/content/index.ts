@@ -140,8 +140,8 @@ async function main() {
     const d = describeElement(editable);
     if (d.sensitive) return "";
     if (action === "natural")
-      return `Make the text in [${d.id}] ("${d.label.slice(0, 60)}") sound natural, like a real person wrote it: plain words, varied sentences, no stiff or robotic phrases. Keep my meaning, facts, language and formatting. Propose it with correct_text (whole sentences are fine as edits).`;
-    return `Proofread the text in [${d.id}] ("${d.label.slice(0, 60)}"). Fix spelling, grammar and punctuation with correct_text. Keep my meaning, tone and formatting, and don't rewrite what is already correct.`;
+      return `Make the text in [${d.id}] sound natural, like a real person wrote it: plain words, varied sentences, no stiff or robotic phrases. Keep my meaning, facts, language and formatting. Propose it with correct_text (whole sentences are fine as edits).`;
+    return `Proofread the text in [${d.id}]. Fix spelling, grammar and punctuation with correct_text. Keep my meaning, tone and formatting, and don't rewrite what is already correct.`;
   }
 
   if (isTop) ensurePanel();
