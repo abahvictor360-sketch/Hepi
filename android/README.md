@@ -24,6 +24,8 @@ Hepi floats over every app as a small **H** bubble. Tap it, say or type what you
 ### Job applications
 Every job application Hepi sends from an app is added to **Job applications** (open it from the main screen). The AI records it when it finishes, and if it forgets, Hepi adds it as soon as you approve the final Submit on an application screen. You can add your own, set a status, keep notes, see **Follow up** after a week with no news, and share the list as a spreadsheet through email, Drive or any app. The list stays on your phone.
 
+When an application has had no news for a week, Hepi sends you a notification (at most once a day; Android asks you to allow notifications the first time you open Job applications). **Draft follow-ups** writes short follow-up emails you can copy or share. Hepi never sends them.
+
 ## Build
 
 Needs JDK 17 or newer and the Android SDK (platform 36).

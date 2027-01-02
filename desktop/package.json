@@ -29,7 +29,7 @@
   "build": {
     "appId": "app.hepi.desktop",
     "productName": "Hepi",
-    "copyright": "Copyright © 2027 letvicdoit",
+    "copyright": "Copyright \u00a9 2027 letvicdoit",
     "directories": {
       "output": "release"
     },
@@ -56,7 +56,11 @@
         "dmg"
       ],
       "category": "public.app-category.productivity",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "extendInfo": {
+        "NSAppleEventsUsageDescription": "Hepi types text for you in the apps you ask it to use.",
+        "NSScreenCaptureUsageDescription": "Hepi looks at your screen to explain it and to do the tasks you ask for."
+      }
     },
     "linux": {
       "target": [

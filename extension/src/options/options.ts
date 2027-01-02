@@ -163,6 +163,21 @@ async function renderDocuments() {
       };
       actions.append(use);
     }
+    if (d.data) {
+      const get = document.createElement("button");
+      get.className = "btn";
+      get.type = "button";
+      get.textContent = "Download";
+      get.setAttribute("aria-label", `Download ${d.name}`);
+      get.onclick = () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([base64ToBytes(d.data) as Uint8Array<ArrayBuffer>], { type: d.mime || "application/octet-stream" }));
+        a.download = d.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      };
+      actions.append(get);
+    }
     const del = document.createElement("button");
     del.className = "btn";
     del.type = "button";

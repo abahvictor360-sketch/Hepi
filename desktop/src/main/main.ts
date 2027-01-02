@@ -1,5 +1,5 @@
 // Hepi Desktop: main process. Owns the floating window, tray, hotkeys, the agent and Guide me.
-import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { DesktopTask } from "./agent";
 import { ScreenGuide } from "./guide";
 import { makeInput } from "./input";
 import { Plan } from "./plan";
-import { newApplication, toCsv, update as updateApplication, upsert as upsertApplication, type AppStatus } from "../shared/applications";
+import { followUpGoal, needsFollowUp, newApplication, toCsv, update as updateApplication, upsert as upsertApplication, type AppStatus } from "../shared/applications";
 import { type Shot, capture, difference, fingerprint, zoom } from "./screen";
 import { type Settings, Store } from "./store";
 import { configureStoreIds, detectBrowsers, offerInBrowser, openExtensionsPage, prepareFolder, runningBrowsers, STORE_IDS, statusOf, type BrowserInfo } from "./browsers";
@@ -316,6 +316,37 @@ function createTray() {
   tray.setContextMenu(menu());
 }
 
+// ---------- Follow-up reminder ----------
+
+function saveApps(list: typeof store.applications) {
+  store.setApplications(list);
+  checkFollowUps();
+}
+
+/** Opens Hepi on its settings, at the job applications. */
+function showApplications() {
+  setOpen(true);
+  win?.webContents.send("hepi:show", "applications");
+}
+
+/**
+ * Applications with no news for a week: said in the tray tooltip, and once a day in a system
+ * notification (clicking it opens the list).
+ */
+function checkFollowUps() {
+  const due = store.applications.filter((a) => needsFollowUp(a)).length;
+  tray?.setToolTip(due ? `Hepi: ${due} job application${due === 1 ? "" : "s"} to follow up on (Alt+Shift+H)` : "Hepi (Alt+Shift+H)");
+  const today = new Date().toDateString();
+  if (!due || store.settings.followUpNoticeDay === today || !Notification.isSupported()) return;
+  store.saveSettings({ followUpNoticeDay: today });
+  const n = new Notification({
+    title: "Time to follow up",
+    body: `${due} job application${due === 1 ? " has" : "s have"} had no news for a week. Hepi can draft short follow-up emails for you to send.`,
+  });
+  n.on("click", showApplications);
+  n.show();
+}
+
 // ---------- Tasks ----------
 
 /** Starts a task once Hepi Pro's daily allowance allows it (always, unless the paywall is on). */
@@ -344,7 +375,7 @@ function runTask(goal: string) {
     recordApplication: ({ company, role, url }) => {
       const a = newApplication({ company, role, url, source: "hepi" });
       if (!a.company && !a.role) return null;
-      store.setApplications(upsertApplication(store.applications, a));
+      saveApps(upsertApplication(store.applications, a));
       return [a.role, a.company].filter(Boolean).join(" at ");
     },
     log: (k, t) => store.log(k, t),
@@ -458,18 +489,22 @@ function registerIpc() {
   });
   // Job applications
   ipcMain.handle("hepi:applications", () => store.applications);
+  ipcMain.handle("hepi:draftFollowUps", () => {
+    if (!store.applications.some((a) => needsFollowUp(a))) return;
+    startTask(followUpGoal(store.applications));
+  });
   ipcMain.handle("hepi:addApplication", (_e, f: { company?: string; role?: string; url?: string }) => {
     const url = String(f?.url ?? "").trim();
     if (url && !/^https?:\/\//.test(url)) return "The link should start with https://";
     const a = newApplication({ company: String(f?.company ?? ""), role: String(f?.role ?? ""), url, source: "you" });
     if (!a.company && !a.role) return "Add the company or the job title.";
-    store.setApplications(upsertApplication(store.applications, a));
+    saveApps(upsertApplication(store.applications, a));
     return null;
   });
   ipcMain.handle("hepi:updateApplication", (_e, id: string, patch: { status?: AppStatus; notes?: string }) => {
-    store.setApplications(updateApplication(store.applications, String(id), { status: patch?.status, notes: typeof patch?.notes === "string" ? patch.notes : undefined }));
+    saveApps(updateApplication(store.applications, String(id), { status: patch?.status, notes: typeof patch?.notes === "string" ? patch.notes : undefined }));
   });
-  ipcMain.handle("hepi:removeApplication", (_e, id: string) => store.setApplications(store.applications.filter((a) => a.id !== String(id))));
+  ipcMain.handle("hepi:removeApplication", (_e, id: string) => saveApps(store.applications.filter((a) => a.id !== String(id))));
   ipcMain.handle("hepi:exportApplications", async () => {
     const r = await dialog.showSaveDialog(win!, { title: "Save your applications", defaultPath: `hepi-applications-${new Date().toISOString().slice(0, 10)}.csv`, filters: [{ name: "Spreadsheet (CSV)", extensions: ["csv"] }] });
     if (r.canceled || !r.filePath) return "";
@@ -554,6 +589,8 @@ void app.whenReady().then(async () => {
   }
   globalShortcut.register("Alt+Shift+H", () => setOpen(!open));
   globalShortcut.register("Alt+Shift+X", () => task?.stop());
+  checkFollowUps();
+  setInterval(checkFollowUps, 6 * 60 * 60 * 1000).unref?.();
   controlNote = (await input.check()) ?? "";
   push();
 });

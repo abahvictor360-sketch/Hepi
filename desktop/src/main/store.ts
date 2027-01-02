@@ -10,6 +10,8 @@ import { EMPTY_PROFILE } from "../shared/types";
 export interface Settings {
   /** The person said "Not now" to setting up Hepi for their browser. */
   browserSetupDismissed: boolean;
+  /** The day the follow-up notification was last shown (once a day at most). */
+  followUpNoticeDay?: string;
   apiKey: string;
   model: string;
   mode: ControlMode;

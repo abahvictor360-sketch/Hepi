@@ -1,5 +1,5 @@
 // Hepi Desktop panel. Renders the state the main process sends; sends back what the user does.
-import { STATUSES, STATUS_LABEL, summary as appSummary, needsFollowUp, type AppStatus, type Application } from "../shared/applications";
+import { STATUSES, STATUS_LABEL, counts, summary as appSummary, needsFollowUp, type AppStatus, type Application } from "../shared/applications";
 import { ICONS, MARK } from "../../../extension/src/content/icons";
 import type { HepiApi } from "../preload";
 import type { AppState, ControlMode, GuideView, Need, Profile, TaskView } from "../shared/types";
@@ -213,6 +213,7 @@ function foot(v: TaskView, busy: boolean, s: AppState) {
 /** Job applications: what Hepi sent and what you added, with status, notes and follow-ups. */
 function applicationsSection(all: Application[]): string {
   const summary = appSummary(all);
+  const c = counts(all);
   const rows = all
     .map((a) => {
       const title = [a.role, a.company].filter(Boolean).join(" at ") || a.url || "Application";
@@ -232,6 +233,7 @@ function applicationsSection(all: Application[]): string {
     <div class="field"><label for="appCompany">Company</label><input id="appCompany" autocomplete="off"></div>
     <div class="field"><label for="appRole">Job title</label><input id="appRole" autocomplete="off"></div>
     <div class="field"><label for="appUrl">Link to the job (optional)</label><input id="appUrl" type="url" placeholder="https://"></div>
+    ${c.followUp ? `<div class="notice"><p>${c.followUp} application${c.followUp === 1 ? " has" : "s have"} had no news for a week. A short follow-up can help.</p><div class="row"><button class="btn primary" data-set="draftFollowUps">Draft follow-ups</button></div></div>` : ""}
     <div class="row"><button class="btn primary" data-set="addApp">Add application</button>${all.length ? `<button class="btn" data-set="exportApps">Save as spreadsheet (CSV)</button>` : ""}</div>
     <p class="muted" id="appsStatus" role="status"></p>`;
 }
@@ -415,6 +417,10 @@ async function settingsAction(act: string) {
       await renderSettings();
       return say("appsStatus", "Added.");
     }
+    case "draftFollowUps":
+      tab = "assistant";
+      render();
+      return hepi.draftFollowUps();
     case "exportApps": {
       const where = await hepi.exportApplications();
       return where ? say("appsStatus", `Saved to ${where}.`) : undefined;
@@ -551,6 +557,12 @@ hepi.onState((s) => {
   if (needId && needId !== lastNeedId) tab = "assistant";
   lastNeedId = needId;
   if (tab !== "settings") render();
+});
+hepi.onShow(async (section) => {
+  tab = "settings";
+  render();
+  await renderSettings();
+  document.getElementById(section === "applications" ? "appsH" : section)?.scrollIntoView({ block: "start" });
 });
 hepi.onOpen((o) => {
   open = o;

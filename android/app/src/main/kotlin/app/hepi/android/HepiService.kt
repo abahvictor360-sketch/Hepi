@@ -59,6 +59,13 @@ class HepiService : AccessibilityService(), Device {
         )
         overlay.show()
         running = true
+        // Follow-up reminder: checked now and every six hours while Hepi is on.
+        scope.launch {
+            while (true) {
+                runCatching { Reminders.check(this@HepiService) }
+                kotlinx.coroutines.delay(6 * 60 * 60 * 1000L)
+            }
+        }
     }
 
     private fun startTask(goal: String) {

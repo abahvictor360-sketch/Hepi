@@ -1,7 +1,7 @@
 // The desktop agent loop: look (screenshot) → Claude decides → safety check in code → act → look again.
 import Anthropic from "@anthropic-ai/sdk";
 import type { ControlMode, Need, Profile, SavedAnswer, Step, StepStatus, TaskView } from "../shared/types";
-import { COMPUTER_TOOLSET, CUSTOM_TOOLS, SYSTEM_PROMPT, betasFor, costOf, friendlyError, profileText, supportsFallbacks } from "./ai";
+import { COMPUTER_TOOLSET, CUSTOM_TOOLS, SYSTEM_PROMPT, platformNote, betasFor, costOf, friendlyError, profileText, supportsFallbacks } from "./ai";
 import { ActionError, type ComputerDeps, type ShotLike, actionPoint, runComputerAction } from "./computer";
 import { checkComputerAction, describeAction } from "./safety";
 import { readCoordinate, toFraction } from "./scale";
@@ -99,7 +99,7 @@ export class DesktopTask<S extends ShotLike> {
           {
             model: settings.model,
             max_tokens: 16000,
-            system: SYSTEM_PROMPT,
+            system: `${SYSTEM_PROMPT}\n${platformNote()}`,
             tools: [COMPUTER_TOOLSET, ...CUSTOM_TOOLS],
             messages: this.messages,
             thinking: { type: "adaptive", display: "updates" },

@@ -53,6 +53,15 @@ class Prefs(context: Context) {
         override fun put(all: List<Applications.Entry>) = p.edit().putString("applications", Applications.toJson(all)).apply()
     }
 
+    /** The day the follow-up reminder was last shown (once a day at most). */
+    var askedNotifications: Boolean
+        get() = p.getBoolean("askedNotifications", false)
+        set(v) = p.edit().putBoolean("askedNotifications", v).apply()
+
+    var followUpNoticeDay: String
+        get() = p.getString("followUpNoticeDay", "")!!
+        set(v) = p.edit().putString("followUpNoticeDay", v).apply()
+
     var readAloud: Boolean
         get() = p.getBoolean("readAloud", false)
         set(v) = p.edit().putBoolean("readAloud", v).apply()

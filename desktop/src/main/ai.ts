@@ -90,6 +90,13 @@ export const CUSTOM_TOOLS: Anthropic.Beta.BetaTool[] = [
 
 export const COMPUTER_TOOLSET: Anthropic.Beta.BetaComputerToolset20260801 = { type: "computer_toolset_20260801" };
 
+/** Which computer this is, so keyboard shortcuts match it (Cmd on a Mac, Ctrl elsewhere). */
+export function platformNote(platform = process.platform): string {
+  if (platform === "darwin") return "- This is a Mac: use cmd for shortcuts (cmd+c, cmd+v, cmd+tab, cmd+space for Spotlight). In key combos write cmd.";
+  if (platform === "win32") return "- This is a Windows PC: use ctrl for shortcuts (ctrl+c, alt+tab; super opens Start).";
+  return "- This is a Linux desktop: use ctrl for shortcuts (ctrl+c, alt+tab).";
+}
+
 export const SYSTEM_PROMPT = `You are Hepi, a helpful assistant that uses the user's own computer for them: you see the screen in screenshots and use the mouse and keyboard through the computer tools. The user is watching and can stop you at any time.
 
 How to work:

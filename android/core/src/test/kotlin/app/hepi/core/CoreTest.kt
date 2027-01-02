@@ -546,6 +546,24 @@ class ApplicationsTest {
         assertTrue(book.list[0].byHepi)
     }
 
+    @Test fun draftsFollowUpsWithoutTools() = runTest {
+        val old = Applications.new("Acme", "Developer", "Jobs app", true, System.currentTimeMillis() - 10 * 86_400_000L)
+        var seenTools = -1
+        var seenText = ""
+        val ai = object : AiClient {
+            override val label = "test"
+            override suspend fun create(system: String, tools: List<Tool>, messages: List<Msg>): AiReply {
+                seenTools = tools.size
+                seenText = (messages[0].blocks[0] as Block.Text).text
+                return AiReply(listOf(Block.Text("Subject: Following up")), "end_turn")
+            }
+        }
+        assertEquals("Subject: Following up", Applications.draftFollowUps(ai, listOf(old, Applications.new("New", "Dev", "", false)), "Name: Ada"))
+        assertEquals(0, seenTools)
+        assertTrue(seenText.contains("Developer at Acme") && !seenText.contains("New") && seenText.contains("Name: Ada"))
+        assertEquals("No applications need a follow-up right now.", Applications.draftFollowUps(ai, emptyList(), ""))
+    }
+
     @Test fun listRules() {
         val now = System.currentTimeMillis()
         val a = Applications.new("Acme", "Developer", "https://acme.com/jobs/1", false, now - 8 * 86_400_000L)

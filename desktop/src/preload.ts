@@ -8,6 +8,8 @@ const api = {
   send: (msg: ToMain) => ipcRenderer.send("hepi:send", msg),
   state: (): Promise<AppState> => ipcRenderer.invoke("hepi:state"),
   onState: (cb: (s: AppState) => void) => ipcRenderer.on("hepi:state", (_e, s: AppState) => cb(s)),
+  onShow: (cb: (section: string) => void) => ipcRenderer.on("hepi:show", (_e, section: string) => cb(section)),
+  draftFollowUps: (): Promise<void> => ipcRenderer.invoke("hepi:draftFollowUps"),
   onOpen: (cb: (open: boolean) => void) => ipcRenderer.on("hepi:open", (_e, o: boolean) => cb(o)),
   settings: () => ipcRenderer.invoke("hepi:settings"),
   saveSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke("hepi:saveSettings", patch),

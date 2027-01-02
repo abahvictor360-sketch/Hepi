@@ -1,3 +1,5 @@
+import { buildCv, cvFileName, cvPdf, cvText, unsupportedYears } from "../shared/cv";
+import { bytesToBase64 } from "../shared/audio";
 import { appStatus, runOnComputer, wakeApp } from "./app-link";
 import { searchEngineFor, formatPage, formatResults, isPrivateHost, KnownUrls, limitsFor, readInBackground, urlKey, type ResearchLimits } from "./research";
 // The agent loop: observe the page, let Claude decide, check safety, act, verify, repeat.
@@ -6,11 +8,11 @@ import { neutralize, snapshotToText } from "../shared/format";
 import { checkAction, findInjection } from "../shared/safety";
 import { addSpend, getSpend, money } from "../shared/budget";
 import { roleFromTitle, companyFromUrl, looksLikeJobApplication, newApplication, upsert } from "../shared/applications";
-import { appendLog, getApplications, setApplications, getDocuments, getProfile, getRecipes, getSavedAnswers, getSettings, getSiteNotes, saveAnswer, setRecipes, setSiteNotes } from "../shared/storage";
+import { appendLog, getApplications, setApplications, getDocuments, setDocuments, getProfile, getRecipes, getSavedAnswers, getSettings, getSiteNotes, saveAnswer, setRecipes, setSiteNotes } from "../shared/storage";
 import { lockedMessage, planState, useTask } from "./plan";
 import { findRecipe, goalKey, matchElement, recordStep, replayInput, saveRecipe, worthKeeping, type Recipe, type RecipeStep } from "../shared/memory";
 import { checkNote, notesText, withNote } from "../shared/notes";
-import type { ControlMode, FilledField, NeedsYou, PageAction, PageSnapshot, Profile, SnapshotElement, StepItem, TaskView } from "../shared/types";
+import type { ControlMode, FilledField, NeedsYou, PageAction, PageSnapshot, Profile, SnapshotElement, StepItem, StoredDocument, TaskView } from "../shared/types";
 import { cleanEdits } from "../shared/edits";
 import { ALLOWED_KEYS, type AllowedKey, type Settings } from "../shared/types";
 import { SYSTEM_PROMPT, TOOLS, profileText, rulesText } from "./ai";
@@ -271,7 +273,8 @@ export class Task {
 
   /** Notes a step that worked, so the task can be repeated without the AI next time. */
   private remember(use: ToolUse, snap: PageSnapshot, r: { result: ToolResult; acted?: boolean }) {
-    if (["web_search", "read_url", "do_on_computer"].includes(use.name)) this.unrepeatable = true;
+    // Research, the computer and written CVs depend on the moment: never replayed from memory.
+    if (["web_search", "read_url", "do_on_computer", "make_cv"].includes(use.name)) this.unrepeatable = true;
     if (r.result.is_error || !r.acted) return;
     const input = (use.input ?? {}) as Record<string, unknown>;
     const el = typeof input.element_id === "string" ? snap.elements.find((e) => e.id === input.element_id) : undefined;
@@ -596,6 +599,46 @@ export class Task {
         await this.log("action", res.message);
         if (res.ok) this.recordFill(label, `📎 ${doc.name}`, false);
         return { result: res.ok ? ok(use, res.message) : err(use, res.message), acted: true };
+      }
+
+      case "make_cv": {
+        const profile = this.profile ?? (await getProfile());
+        const cv = buildCv(input, profile);
+        if (!cv.sections.some((s) => s.entries.length)) return { result: err(use, "The CV has no sections. Use the user's real experience and education from their profile, <cv> or <documents>.") };
+        const text = cvText(cv);
+        const docs = await getDocuments();
+        // The person's own material only: a CV Hepi wrote earlier doesn't vouch for anything.
+        const source = [Object.values(profile).join("\n"), ...docs.filter((d) => !d.madeByHepi).map((d) => d.text)].join("\n");
+        const odd = unsupportedYears(cv, source);
+        const tailored = input.kind === "tailored";
+        const job = [String(input.job_title ?? ""), input.company ? `at ${String(input.company)}` : ""].filter(Boolean).join(" ");
+        const step = this.addStep(tailored ? `Tailor your CV${job ? ` for ${job}` : ""}` : "Write your CV", "Waiting for you to check it");
+        const r = await this.need({
+          kind: "approval",
+          title: tailored ? `Your CV, tailored${job ? ` for ${job}` : ""}` : "Your CV",
+          detail: [
+            String(input.changes ?? "").trim().slice(0, 800),
+            odd.length ? `Check these dates: ${odd.join(", ")}. They aren't in your profile or documents.` : "",
+            "Check every line is true before you use it.",
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+          preview: text,
+          approveLabel: "Save this CV",
+          denyLabel: "Don't save",
+        });
+        if (!r.approved) {
+          this.setStep(step, "skipped", "You didn't save it");
+          return { result: err(use, "The user didn't save this CV. Don't attach it. Ask what they'd like changed, or finish.") };
+        }
+        const name = cvFileName(cv.name, String(input.job_title ?? ""), String(input.company ?? ""));
+        const bytes = cvPdf(cv);
+        const doc: StoredDocument = { id: `doc_${Date.now().toString(36)}`, name, kind: "cv", mime: "application/pdf", size: bytes.length, data: bytesToBase64(bytes), text, addedAt: Date.now(), madeByHepi: true };
+        // A new version of the same CV replaces the old one.
+        await setDocuments([doc, ...docs.filter((d) => d.name !== name)]);
+        this.setStep(step, "done", `Saved to your documents: ${name}`);
+        await this.log("task", `CV saved: ${name}`);
+        return { result: ok(use, `Saved as document ${doc.id} ("${name}"). If there's a CV upload field, attach it with attach_document using document_id ${doc.id}.`) };
       }
 
       case "record_application": {

@@ -333,6 +333,7 @@ export class Panel {
         <div class="eyebrow">${ICONS.form}This job</div>
         <div class="chips">
           <button class="btn" data-goal="Read this job posting and compare it with my profile. Tell me plainly how well I match: the requirements I clearly meet, the ones I don't or that my profile doesn't show, and what to highlight if I apply. Keep it short. Don't fill in or submit anything.">${ICONS.eye}How well do I fit?</button>
+          <button class="btn primary" data-goal="Read this job description carefully, then tailor my CV to it using only my real experience. Once I've saved it, attach it to this page's CV upload field if there is one. Don't submit anything.">${ICONS.doc}Tailor my CV to this job</button>
           <button class="btn" data-goal="Write a cover letter for this job using only facts from my profile (ask me for anything important that's missing). Under 300 words, in my own natural voice, specific to this job. Show it in the chat for me to review. Don't type it anywhere or submit anything.">${ICONS.pen}Write a cover letter</button>
           ${saved}
         </div>
@@ -352,7 +353,7 @@ export class Panel {
     return `${this.jobsBlock()}${guideOn ? "" : `<p class="intro">I can read and sum up pages, research a topic, fill in forms, fix your writing and listen to audio. Type or press the mic to talk. I'll ask before anything important.</p>`}
       <div class="chips">
         <button class="btn primary" data-goal="Fill in this form for me using my profile, page by page. Show me everything for review before it is submitted.">${ICONS.form}Fill this form</button>
-        <button class="btn" data-goal="Find the text box I was writing in (or the main one on this page) and proofread it. Fix spelling, grammar and punctuation with correct_text, keeping my meaning and tone.">${ICONS.pen}Fix my writing</button>
+        <button class="btn" data-goal="Find the text box I was writing in (or the main one on this page) and proofread it. Fix spelling, grammar and punctuation, keeping my meaning and tone, and show me the changes.">${ICONS.pen}Fix my writing</button>
         <button class="btn" data-goal="Find the audio or video on this page, listen to it and show me a transcript. Then ask me whether to type it somewhere.">${ICONS.ear}Transcribe audio</button>
         <button class="btn" data-goal="What is on this page? Give me a short summary of what I can do here.">${ICONS.eye}What's on this page?</button>
         <button class="btn" data-goal="Read this whole page and give me a detailed, well-organised summary: the gist first, then the important points, then what it means for me.">${ICONS.doc}Summarise page</button>
@@ -396,8 +397,9 @@ export class Panel {
           ${n.detail ? `<div class="detail">${esc(n.detail)}</div>` : ""}
           ${n.review?.length ? this.reviewBlock(n.review) : ""}
           ${n.edits?.length ? this.editsBlock(n.edits) : ""}
-          <div class="row"><button class="btn attention" data-act="approve" data-id="${n.id}">${n.edits?.length ? "Approve changes" : "Approve"}</button>
-          <button class="btn" data-act="deny" data-id="${n.id}">${n.edits?.length ? "Keep my text" : "Don't do it"}</button></div>
+          ${n.preview ? `<pre class="preview" tabindex="0" aria-label="Preview">${esc(n.preview)}</pre>` : ""}
+          <div class="row"><button class="btn attention" data-act="approve" data-id="${n.id}">${esc(n.approveLabel ?? (n.edits?.length ? "Approve changes" : "Approve"))}</button>
+          <button class="btn" data-act="deny" data-id="${n.id}">${esc(n.denyLabel ?? (n.edits?.length ? "Keep my text" : "Don't do it"))}</button></div>
         </div>`;
       case "upload":
         return `<div class="card" role="group" aria-label="File needed">${eyebrow}

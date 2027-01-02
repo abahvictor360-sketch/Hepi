@@ -238,6 +238,36 @@ try {
   }
   step("no axe accessibility violations in the panel (light and dark)");
 
+  // Tailor the CV to the job on screen, review it, save it as a PDF and attach it to the form.
+  {
+    const jobPage = await context.newPage();
+    await jobPage.goto(`${site.url}/job/page2.html`);
+    await jobPage.locator("#hepi-root .bubble").click();
+    const p2 = jobPage.locator("#hepi-root .panel");
+    await p2.locator("button", { hasText: "Tailor my CV to this job" }).click();
+    const card = p2.locator(".card", { hasText: "Your CV, tailored for Junior Developer at Example Jobs" });
+    await card.waitFor({ timeout: 15000 });
+    assert.match(await card.locator(".preview").innerText(), /EXPERIENCE[\s\S]*Built small scripts/);
+    assert.match(await card.innerText(), /Check every line is true/);
+    await jobPage.screenshot({ path: `${shots}/5d-cv.png` });
+    await card.locator("button", { hasText: "Save this CV" }).click();
+    const attachCard = p2.locator(".card", { hasText: "Attach" });
+    await attachCard.waitFor({ timeout: 10000 });
+    await attachCard.locator("button", { hasText: "Approve" }).click();
+    await p2.locator(".msg.hepi", { hasText: "Your tailored CV is attached" }).waitFor({ timeout: 10000 });
+    const docs = (await sw.evaluate(() => chrome.storage.local.get("documents"))).documents;
+    const cv = docs.find((d) => d.mime === "application/pdf" && /Junior Developer at Example Jobs/.test(d.name));
+    assert.ok(cv, "tailored CV saved to documents");
+    assert.match(cv.text, /Ada Obi/);
+    const attached = await jobPage.evaluate(() => {
+      const f = [...document.querySelectorAll("input[type=file]")].find((i) => i.files?.length);
+      return f ? f.files[0].name : "";
+    });
+    assert.equal(attached, cv.name);
+    await jobPage.close();
+    step("CV tailored to the job, reviewed, saved as a PDF and attached to the form");
+  }
+
   // A form embedded from another site (cross-origin iframe). The first time, Hepi repeats the job
   // application from memory (same site, same request): no AI call at all. Then, with memory off, the
   // AI does it and gets the site note saved earlier.

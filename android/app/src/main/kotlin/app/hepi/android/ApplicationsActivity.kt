@@ -20,6 +20,8 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import app.hepi.core.Applications
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
@@ -28,6 +30,13 @@ class ApplicationsActivity : Activity() {
     private val prefs by lazy { Prefs(this) }
     private lateinit var list: LinearLayout
     private lateinit var summary: TextView
+    private lateinit var followUp: Button
+    private val scope = kotlinx.coroutines.MainScope()
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
@@ -62,6 +71,8 @@ class ApplicationsActivity : Activity() {
             addView(button(getString(R.string.add_application)) { addDialog() })
             addView(button(getString(R.string.share_spreadsheet)) { share() })
         })
+        followUp = button(getString(R.string.draft_followups)) { draftFollowUps() }
+        root.addView(followUp)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(list)
         setContentView(ScrollView(this).apply {
@@ -74,6 +85,12 @@ class ApplicationsActivity : Activity() {
     private fun render() {
         val all = prefs.applications.all()
         summary.text = Applications.summary(all)
+        followUp.visibility = if (Applications.dueForFollowUp(all).isEmpty()) View.GONE else View.VISIBLE
+        // Ask once for the follow-up reminder, when there's something to be reminded about.
+        if (all.isNotEmpty() && !Reminders.allowed(this) && !prefs.askedNotifications) {
+            prefs.askedNotifications = true
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         list.removeAllViews()
         val date = DateFormat.getDateInstance(DateFormat.MEDIUM)
         for (e in all) {
@@ -175,6 +192,42 @@ class ApplicationsActivity : Activity() {
             .setPositiveButton(R.string.save) { _, _ ->
                 prefs.applications.put(Applications.update(prefs.applications.all(), e.id, notes = notes.text.toString()))
                 render()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** One AI call, no screen: drafts emails the person sends themselves. */
+    private fun draftFollowUps() {
+        followUp.isEnabled = false
+        followUp.text = getString(R.string.drafting)
+        scope.launch {
+            val text = try {
+                val plan = PlanStore(this@ApplicationsActivity)
+                plan.refresh()
+                plan.useTask()?.let { throw app.hepi.core.AiError(it) }
+                Applications.draftFollowUps(app.hepi.core.makeClient(prefs.ai()), prefs.applications.all(), app.hepi.core.profileText(prefs.profile(), prefs.notes))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Couldn't draft them: ${e.message ?: "something went wrong"}"
+            }
+            followUp.isEnabled = true
+            followUp.text = getString(R.string.draft_followups)
+            showDrafts(text)
+        }
+    }
+
+    private fun showDrafts(text: String) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.draft_followups)
+            .setMessage(text)
+            .setPositiveButton(R.string.copy) { _, _ ->
+                getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Follow-ups", text))
+                Toast.makeText(this, "Copied.", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton(R.string.share) { _, _ ->
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), getString(R.string.share)))
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

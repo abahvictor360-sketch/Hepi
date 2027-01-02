@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only for typing by voice, when you press the microphone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Only for the job-application follow-up reminder; asked for on the Job applications screen. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- open_app: find the apps you can open, by name. -->
     <queries>

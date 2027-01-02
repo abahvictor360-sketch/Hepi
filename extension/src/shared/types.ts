@@ -84,6 +84,8 @@ export interface StoredDocument {
   data: string; // base64 file bytes
   text: string; // extracted text, used as context
   addedAt: number;
+  /** A CV Hepi wrote (not the person's own file). */
+  madeByHepi?: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -264,7 +266,7 @@ export interface FilledField {
 
 export type NeedsYou =
   | { kind: "question"; id: string; question: string }
-  | { kind: "approval"; id: string; title: string; detail: string; review?: FilledField[]; edits?: TextEdit[] }
+  | { kind: "approval"; id: string; title: string; detail: string; review?: FilledField[]; edits?: TextEdit[]; preview?: string; approveLabel?: string; denyLabel?: string }
   | { kind: "upload"; id: string; what: string }
   | { kind: "handover"; id: string; reason: string };
 

@@ -124,6 +124,11 @@ On a job posting, the panel shows three extra buttons:
 
 When an application has had no news for a week, a number appears on Hepi's toolbar icon and the panel offers **Draft follow-ups**: short follow-up emails, written for you to send yourself.
 
+### Your CV, written and tailored
+Ask Hepi to "Write my CV", or press **Tailor my CV to this job** on a job posting. Hepi reads the job description and your profile, CV and documents, then writes a clean one-column CV that job-site scanners can read. A tailored CV puts your most relevant experience and skills first and words them for the job. Hepi never adds jobs, dates, qualifications or skills you don't have. If the job asks for something you're missing, Hepi tells you instead of pretending.
+
+You see the whole CV before anything is saved, along with what was changed and why. Any date that isn't in your own material is flagged so you can check it. Press **Save this CV** and it's saved to **My documents** as a PDF, which you can download from settings. If the page has a CV upload field, Hepi attaches it after you approve. Nothing is submitted.
+
 ### Task memory
 When a task finishes, Hepi remembers the steps it took on that site. Next time you ask for the same thing there (worded a little differently is fine), it repeats them without the AI: free, quick and offline. Each step still gets the usual checks and approvals (in Confirm mode it still asks), details from your profile are read fresh, and long answers are always written fresh by the AI. If a button or field isn't there any more, or the page shows an error, the AI takes over from that point. See, forget or turn off memory in settings under **Control → Task memory**. Memory stays in this browser.
 

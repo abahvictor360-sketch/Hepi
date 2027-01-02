@@ -72,6 +72,37 @@ function decide(body) {
     return { content: [{ type: "text", text: "This is a job application form for a Junior Developer role." }], stop_reason: "end_turn" };
   }
 
+  // "Tailor my CV to this job": write the CV, then attach the saved PDF to the upload field.
+  if (/tailor my CV to it/.test(profile)) {
+    const made = toolResultFor(messages, "make_cv");
+    if (made === null) {
+      return {
+        content: [
+          { type: "text", text: "I've read the job description. Here's your CV, tailored to it." },
+          use("make_cv", {
+            kind: "tailored",
+            job_title: "Junior Developer",
+            company: "Example Jobs",
+            headline: "Junior developer who builds and tests web forms",
+            summary: "Self-taught developer with a computer science degree, comfortable with JavaScript and testing.",
+            sections: [
+              { title: "Experience", entries: [{ heading: "Support Agent", subheading: "Acme Ltd, Lagos", dates: "2020 – 2024", bullets: ["Built small scripts to speed up ticket handling"] }] },
+              { title: "Education", entries: [{ heading: "BSc Computer Science", subheading: "University of Lagos", dates: "2015 – 2019", bullets: [] }] },
+            ],
+            skills: ["JavaScript", "Testing"],
+            changes: "Put your scripting work first and moved JavaScript to the top of your skills, because the job asks for both.",
+          }),
+        ],
+        stop_reason: "tool_use",
+      };
+    }
+    const doc = made.match(/document_id (doc_\w+)/)?.[1];
+    if (doc && toolResultFor(messages, "attach_document") === null) {
+      return { content: [use("attach_document", { element_id: find("Upload your CV").id, document_id: doc })], stop_reason: "tool_use" };
+    }
+    return { content: [use("finish", { summary: doc ? "Your tailored CV is attached. Nothing was submitted." : "I didn't save the CV." })], stop_reason: "tool_use" };
+  }
+
   if (/Step 1 of 3/.test(page)) {
     return {
       content: [

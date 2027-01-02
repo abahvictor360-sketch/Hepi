@@ -61,6 +61,12 @@
     <string name="open_job">Open the job</string>
     <string name="edit_notes">Notes</string>
     <string name="remove">Remove</string>
+    <string name="followup_channel">Follow-up reminders</string>
+    <string name="followup_title">Time to follow up</string>
+    <string name="draft_followups">Draft follow-ups</string>
+    <string name="copy">Copy</string>
+    <string name="drafting">Drafting…</string>
+    <string name="share">Share</string>
     <string name="pro_title">Hepi Pro</string>
     <string name="license_key">Licence key</string>
     <string name="license_hint">HEPI1.…</string>

@@ -256,7 +256,8 @@ export const PANEL_CSS = /* css */ `
 .card .eyebrow { font-size: 12.5px; font-weight: 600; color: var(--attention); display: flex; align-items: center; gap: 6px; letter-spacing: 0; }
 .card .eyebrow svg { width: 14px; height: 14px; }
 .card .q { color: var(--label); font-weight: 600; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
-.card .detail { color: var(--label-2); font-size: 13px; text-wrap: pretty; }
+.card .detail { color: var(--label-2); font-size: 13px; text-wrap: pretty; white-space: pre-line; }
+.card .preview { max-height: 260px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); color: var(--label); font: 12.5px/1.45 inherit; font-family: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .card .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .card label.remember { font-size: 12.5px; color: var(--label-2); display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 24px; }
 .card label.remember input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }

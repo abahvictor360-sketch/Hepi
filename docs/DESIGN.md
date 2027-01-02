@@ -488,6 +488,8 @@ hepi/
 | **M25: Task memory** | Remember finished tasks as recipes and repeat them without the AI (extension and Android) | ✅ Done |
 | **M27: Job applications** | Tracker of sent applications (recorded by the AI, or automatically on an approved submit), statuses, notes, follow-up nudges, CSV export. In the extension, the desktop app (which also imports the browser's list) and the Android app | ✅ Done |
 | **M28: Job hunting help** | On job pages: fit check against the profile, cover letter draft (review only), Save this job ("Want to apply"). Follow-up badge on the toolbar icon and drafted follow-up emails (never sent by Hepi) | ✅ Done |
+| **M29: CVs** | Write a CV, or tailor it to the job on screen: only the person's real experience, contact details from the profile, unsupported dates flagged, full review before saving, a one-column PDF saved to documents and attached after approval | ✅ Done |
+| **M30: Mac control** | Hepi Desktop uses the mouse and keyboard on macOS (CoreGraphics through osascript, nothing to install; needs Accessibility) and Cmd shortcuts | ✅ Built, not yet tried on a real Mac |
 | **M26: Hepi Pro (off)** | Signed plan file switches on a paywall later; offline licence keys; `licensing/` tools | ✅ Built, off until the developer signs a plan |
 
 ### Phase 2: Hepi Desktop
