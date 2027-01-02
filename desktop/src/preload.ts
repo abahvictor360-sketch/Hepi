@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { AppState, BrowserEntry, BrowserSetupResult, Profile, ToMain } from "./shared/types";
 import type { PlanState } from "./shared/plan";
+import type { AppStatus, Application } from "./shared/applications";
 
 const api = {
   send: (msg: ToMain) => ipcRenderer.send("hepi:send", msg),
@@ -22,6 +23,11 @@ const api = {
   plan: (): Promise<{ possible: boolean; state: PlanState; usedToday: number }> => ipcRenderer.invoke("hepi:plan"),
   activateLicense: (token: string): Promise<string | null> => ipcRenderer.invoke("hepi:activateLicense", token),
   removeLicense: (): Promise<void> => ipcRenderer.invoke("hepi:removeLicense"),
+  applications: (): Promise<Application[]> => ipcRenderer.invoke("hepi:applications"),
+  addApplication: (f: { company: string; role: string; url: string }): Promise<string | null> => ipcRenderer.invoke("hepi:addApplication", f),
+  updateApplication: (id: string, patch: { status?: AppStatus; notes?: string }): Promise<void> => ipcRenderer.invoke("hepi:updateApplication", id, patch),
+  removeApplication: (id: string): Promise<void> => ipcRenderer.invoke("hepi:removeApplication", id),
+  exportApplications: (): Promise<string> => ipcRenderer.invoke("hepi:exportApplications"),
 };
 
 contextBridge.exposeInMainWorld("hepi", api);

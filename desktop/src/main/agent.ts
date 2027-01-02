@@ -19,6 +19,8 @@ export interface TaskDeps<S extends ShotLike> {
   profile(): Profile;
   savedAnswers(): SavedAnswer[];
   saveAnswer(q: string, a: string): void;
+  /** Adds a sent job application to the tracker; returns what was added, for the step list. */
+  recordApplication?(a: { company: string; role: string; url: string }): string | null;
   log(kind: string, text: string): void;
   client(s: Settings): Anthropic;
   computer: ComputerDeps<S>;
@@ -266,6 +268,13 @@ export class DesktopTask<S extends ShotLike> {
         this.setStep(step, r.approved ? "done" : "skipped", r.approved ? "You approved" : "You said no");
         this.deps.log("user", `${r.approved ? "Approved" : "Declined"}: ${action}`);
         return { result: result(use, r.approved ? "Approved. Go ahead." : "Declined. Don't do it; finish with a summary or ask what they'd like instead.") };
+      }
+      case "record_application": {
+        const added = this.deps.recordApplication?.({ company: String(input.company ?? ""), role: String(input.role ?? ""), url: String(input.url ?? "") });
+        if (!added) return { result: result(use, "Give the company and the job title.", true) };
+        this.setStep(this.addStep("Added to your applications", added), "done");
+        this.deps.log("task", `Tracked application: ${added}`);
+        return { result: result(use, "Added to the user's application tracker.") };
       }
       case "finish":
         return { result: result(use, "Finished."), finish: String(input.summary ?? "Done.") };

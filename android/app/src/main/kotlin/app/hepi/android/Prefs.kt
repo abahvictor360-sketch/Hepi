@@ -6,6 +6,8 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import app.hepi.core.AiSettings
 import app.hepi.core.ControlMode
+import app.hepi.core.ApplicationBook
+import app.hepi.core.Applications
 import app.hepi.core.Memory
 import app.hepi.core.RecipeBook
 import java.security.KeyStore
@@ -43,6 +45,12 @@ class Prefs(context: Context) {
     val recipes = object : RecipeBook {
         override fun all() = Memory.fromJson(p.getString("recipes", null))
         override fun put(all: List<Memory.Recipe>) = p.edit().putString("recipes", Memory.toJson(all)).apply()
+    }
+
+    /** Job applications, on this phone only. */
+    val applications = object : ApplicationBook {
+        override fun all() = Applications.fromJson(p.getString("applications", null))
+        override fun put(all: List<Applications.Entry>) = p.edit().putString("applications", Applications.toJson(all)).apply()
     }
 
     var readAloud: Boolean

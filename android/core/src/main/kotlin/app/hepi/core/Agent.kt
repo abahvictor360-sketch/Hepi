@@ -46,6 +46,7 @@ object HepiTools {
         Tool("hand_over", "Ask the user to do a step themselves (CAPTCHA, sign-in, password, payment), then continue.", schema("reason" to "What they need to do")),
         Tool("look_at_screen", "See a picture of the screen. Use it only when the element list isn't enough: charts, photos, maps, drawings, games or apps that draw their own buttons. Not available on screens with passwords, payment details or CAPTCHAs.", schema()),
         Tool("wait", "Wait a few seconds for the app to load.", schema("seconds" to "1 to 10")),
+        Tool("record_application", "After a job application has really been sent (the app confirmed it, or the user approved the final submit and it went through), add it to the user's application tracker. Once per application; not for drafts or failed attempts.", schema("company" to "The employer's name", "role" to "The job title")),
         Tool("finish", "End the task with a short, friendly summary for the user.", schema("summary" to "What you did and anything left for them")),
     )
 
@@ -60,6 +61,7 @@ How to work:
 - If the user only asked a question about the screen, answer it without tool calls (use look_at_screen first if the answer is in a chart or picture).
 - Charts and markets: describe what you see (trend, levels, recent moves) plainly and say it's not financial advice. Never promise or predict results for betting, casino or crash games: they're random.
 - How you write: like a thoughtful person, not a robot. Plain, specific words, contractions, short and long sentences mixed, straight to the point. No stock phrases ("Certainly!", "I hope this helps", "delve"), no emojis unless the user uses them. Messages you type for the user should sound like them.
+- When you finish sending a job application, call record_application so it shows in the user's tracker.
 - Keep chat replies short unless the user asked for detail. Use finish when the task is done or can't continue."""
 }
 
@@ -74,7 +76,12 @@ class Agent(
     private val settle: Long = 700,
     /** Task memory; null when it's off (or kept for Hepi Pro). */
     private val memory: RecipeBook? = null,
+    /** The job-application tracker; null to leave it out. */
+    private val applications: ApplicationBook? = null,
 ) {
+    /** A job application Hepi sent (an approved important tap on an application screen). */
+    private var sentOn: Screen? = null
+    private var applicationRecorded = false
     /** Steps that worked, remembered when the task finishes. */
     private val recorded = mutableListOf<Memory.Step>()
     private var startApp = ""
@@ -90,6 +97,9 @@ class Agent(
         val msg = "I'm stuck: the same step isn't working. Could you do this part, or tell me what to try instead?"
         ui.say(msg)
         msg
+    } finally {
+        // A send that already went through still counts, even if the task stopped or failed after it.
+        trackSent()
     }
 
     private class Stuck : Exception()
@@ -182,8 +192,20 @@ class Agent(
         }
     }
 
+    /** A sent application the AI didn't record: add it to the tracker anyway. */
+    private fun trackSent() {
+        val book = applications ?: return
+        val s = sentOn ?: return
+        if (applicationRecorded) return
+        applicationRecorded = true
+        val role = s.title.replace(Regex("^(apply( now)?( for)?|application( for)?)[:\\s-]*", RegexOption.IGNORE_CASE), "").trim()
+        book.put(Applications.upsert(book.all(), Applications.new("", role, "${s.appName.ifBlank { s.packageName }} app", byHepi = true)))
+        ui.step("Added to your applications", role.ifBlank { s.appName }, "done")
+    }
+
     /** Remembers how this task was done, if it did something. */
     private fun keep(summary: String) {
+        trackSent()
         val book = memory ?: return
         if (recorded.isEmpty() || startApp.isBlank()) return
         val key = Memory.goalKey(goal)
@@ -222,6 +244,7 @@ class Agent(
             }
         }
         memory?.let { b -> b.put(b.all().map { if (it.app == recipe.app && it.goalKey == recipe.goalKey) it.copy(uses = it.uses + 1) else it }) }
+        trackSent()
         ui.step("Repeating how this was done before", "${did.size} steps from memory, no AI used", "done")
         ui.say("${recipe.summary.ifBlank { "Done." }}\n\nDone from memory of an earlier run, without the AI.")
         return Triple(true, screen, "")
@@ -282,6 +305,15 @@ class Agent(
                 pendingImage = Block.Image("image/jpeg", java.util.Base64.getEncoder().encodeToString(jpeg))
                 return ok("Here is the picture of the screen (after these results).")
             }
+            "record_application" -> {
+                val book = applications ?: return fail("The application tracker isn't available. Just finish.")
+                val e = Applications.new(i.optString("company"), i.optString("role"), "${screen.appName.ifBlank { screen.packageName }} app", byHepi = true)
+                if (e.company.isBlank() && e.role.isBlank()) return fail("Give the company and the job title.")
+                book.put(Applications.upsert(book.all(), e))
+                applicationRecorded = true
+                ui.step("Added to your applications", e.title, "done")
+                return ok("Added to the user's application tracker.")
+            }
             "finish" -> return ToolRun(Block.ToolResult(u.id, "Finished."), finish = i.optString("summary"))
             else -> return fail("Unknown tool ${u.name}.")
         }
@@ -308,6 +340,7 @@ class Agent(
                     ui.step(label, "You declined", "skipped")
                     return fail("The user declined this action. Don't try it again. If the task can't continue, call finish.")
                 }
+                if (v.important && action is DeviceAction.Tap && Applications.looksLikeApplication(screen)) sentOn = screen
             }
             Verdict.Allow -> Unit
         }

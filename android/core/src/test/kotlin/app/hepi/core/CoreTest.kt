@@ -514,3 +514,53 @@ class MemoryTest {
         assertTrue(Memory.fromJson("garbage").isEmpty())
     }
 }
+
+class ApplicationsTest {
+    private class ListBook : ApplicationBook {
+        var list = listOf<Applications.Entry>()
+        override fun all() = list
+        override fun put(all: List<Applications.Entry>) { list = all }
+    }
+
+    private val form = Screen("com.example.jobs", "Jobs", "Apply for Junior Developer", listOf(ScreenNode("n1", "text", "Upload your CV"), ScreenNode("n2", "button", "Submit application", clickable = true)))
+
+    @Test fun theAiRecordsTheApplication() = runTest {
+        val book = ListBook()
+        val ai = ScriptedAi { turn, _ -> if (turn == 0) tools(use("record_application", "company" to "Acme", "role" to "Junior Developer")) else tools(use("finish", "summary" to "Sent.")) }
+        Agent("Apply", ai, FakeDevice(form), FakeUi(), AgentContext("", "", { ControlMode.AUTO }), settle = 0, applications = book).run()
+        assertEquals(1, book.list.size)
+        assertEquals("Junior Developer at Acme", book.list[0].title)
+        assertEquals("Jobs app", book.list[0].where)
+    }
+
+    @Test fun anApprovedSendIsTrackedEvenIfTheAiForgets() = runTest {
+        val book = ListBook()
+        val done = form.copy(title = "Thanks", nodes = listOf(ScreenNode("n9", "text", "We received your application")))
+        val device = FakeDevice(form).apply { next = { done } }
+        val ai = ScriptedAi { turn, _ -> if (turn == 0) tools(use("tap", "element_id" to "n2")) else tools(use("finish", "summary" to "Sent.")) }
+        val ui = FakeUi()
+        Agent("Apply", ai, device, ui, AgentContext("", "", { ControlMode.AUTO }), settle = 0, applications = book).run()
+        assertEquals(1, ui.approvals.size)
+        assertEquals(1, book.list.size)
+        assertEquals("Junior Developer", book.list[0].role)
+        assertTrue(book.list[0].byHepi)
+    }
+
+    @Test fun listRules() {
+        val now = System.currentTimeMillis()
+        val a = Applications.new("Acme", "Developer", "https://acme.com/jobs/1", false, now - 8 * 86_400_000L)
+        val b = Applications.new("ACME ", "developer", "", true, now)
+        val list = Applications.upsert(listOf(a), b)
+        assertEquals(1, list.size)
+        assertTrue(Applications.needsFollowUp(a, now))
+        val moved = Applications.update(list, a.id, status = Applications.Status.INTERVIEW, notes = "Monday 10am")
+        assertEquals(Applications.Status.INTERVIEW, moved[0].status)
+        assertFalse(Applications.needsFollowUp(moved[0], now))
+        assertTrue(Applications.summary(moved).contains("1 interview"))
+        val csv = Applications.csv(listOf(Applications.new("=cmd()", "Dev, senior", "", false)))
+        assertTrue(csv.startsWith("Company,Role,Status"))
+        assertTrue(csv.contains("'=cmd()") && csv.contains("\"Dev, senior\""))
+        assertEquals(1, Applications.fromJson(Applications.toJson(moved)).size)
+        assertTrue(Applications.fromJson("nope").isEmpty())
+    }
+}

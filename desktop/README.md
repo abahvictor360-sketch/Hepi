@@ -60,6 +60,9 @@ Always, in every mode:
 
 **Be aware:** on the desktop, Hepi can't read the *meaning* of buttons the way the browser extension can. In Auto mode it relies on the AI to recognise important steps and ask first. Use Confirm for anything that matters.
 
+### Job applications
+When Hepi sends a job application for you, it adds it to **Job applications** in settings. You can add your own, set each one's status, keep notes, and save the list as a spreadsheet (CSV). After a week with no news, an application is marked **Follow up**. **Import from Hepi for your browser** brings in the applications tracked in your browser too, and the same job only appears once. The list stays on this computer.
+
 ## Privacy and cost
 
 - Screenshots go only to Anthropic's API, with your own key. Nothing is stored on any Hepi server; there isn't one.

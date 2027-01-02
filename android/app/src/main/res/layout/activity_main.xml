@@ -85,6 +85,13 @@
             <Button android:id="@+id/saveYou" style="@style/Primary" android:text="@string/save" />
         </LinearLayout>
 
+        <!-- Job applications -->
+        <LinearLayout style="@style/Card">
+            <TextView style="@style/H2" android:text="@string/applications_title" />
+            <TextView android:id="@+id/appsSummary" style="@style/Hint" android:text="@string/applications_card" />
+            <Button android:id="@+id/openApplications" style="@style/Primary" android:text="@string/open_applications" />
+        </LinearLayout>
+
         <!-- Hepi Pro: only shown in builds with a licensing key -->
         <LinearLayout android:id="@+id/proCard" style="@style/Card" android:visibility="gone">
             <TextView style="@style/H2" android:text="@string/pro_title" />

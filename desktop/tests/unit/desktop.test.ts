@@ -169,6 +169,7 @@ describe("agent loop", () => {
   }
   const tu = (id: string, name: string, input: object, toolset = true) => ({ type: "tool_use", id, name, input, ...(toolset ? { toolset_name: "computer" } : {}) });
 
+  const recorded: { company: string; role: string; url: string }[] = [];
   function run(replies: Resp[], mode: "watch" | "confirm" | "auto", onNeed?: (t: DesktopTask<ShotLike>, v: TaskView) => void) {
     const seen: unknown[][] = [];
     const log: string[] = [];
@@ -178,6 +179,10 @@ describe("agent loop", () => {
       profile: () => EMPTY_PROFILE,
       savedAnswers: () => [],
       saveAnswer: () => {},
+      recordApplication: (a) => {
+        recorded.push(a);
+        return a.company || a.role ? `${a.role} at ${a.company}` : null;
+      },
       log: () => {},
       client: () => scripted(replies, seen) as never,
       computer: deps(log),
@@ -190,6 +195,19 @@ describe("agent loop", () => {
     });
     return { done: task.run().then(() => task.view), seen, log };
   }
+
+  it("adds a sent application to the tracker", async () => {
+    const { done } = run(
+      [
+        { content: [tu("a", "record_application", { company: "Acme", role: "Developer", url: "" }, false)], stop_reason: "tool_use" },
+        { content: [tu("b", "finish", { summary: "Sent." }, false)], stop_reason: "tool_use" },
+      ],
+      "auto",
+    );
+    const v = await done;
+    expect(recorded.at(-1)).toMatchObject({ company: "Acme", role: "Developer" });
+    expect(v.steps.some((s) => s.title === "Added to your applications")).toBe(true);
+  });
 
   it("gives up on a step repeated over and over", async () => {
     const same = { content: [tu("a", "key", { text: "Tab" })], stop_reason: "tool_use" } as Resp;

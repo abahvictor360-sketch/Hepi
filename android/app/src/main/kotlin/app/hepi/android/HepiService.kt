@@ -79,7 +79,7 @@ class HepiService : AccessibilityService(), Device {
                 val fromMemory = memory?.let { Memory.find(it.all(), reader.read().packageName, goal) } != null
                 if (!fromMemory) plan.useTask(st)?.let { error(it) }
                 val ctx = AgentContext(profileText(prefs.profile(), prefs.notes), rulesText(prefs.rules)) { prefs.mode }
-                withContext(Dispatchers.Default) { Agent(goal, client, this@HepiService, overlay, ctx, memory = memory).run() }
+                withContext(Dispatchers.Default) { Agent(goal, client, this@HepiService, overlay, ctx, memory = memory, applications = prefs.applications).run() }
             } catch (e: CancellationException) {
                 overlay.say("Stopped.")
             } catch (e: Exception) {

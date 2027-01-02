@@ -1,4 +1,5 @@
 // Hepi Desktop panel. Renders the state the main process sends; sends back what the user does.
+import { STATUSES, STATUS_LABEL, counts, needsFollowUp, type AppStatus, type Application } from "../shared/applications";
 import { ICONS, MARK } from "../../../extension/src/content/icons";
 import type { HepiApi } from "../preload";
 import type { AppState, ControlMode, GuideView, Need, Profile, TaskView } from "../shared/types";
@@ -209,6 +210,35 @@ function foot(v: TaskView, busy: boolean, s: AppState) {
 
 // ---------- Settings ----------
 
+/** Job applications: what Hepi sent and what you added, with status, notes and follow-ups. */
+function applicationsSection(all: Application[]): string {
+  const c = counts(all);
+  const summary = all.length
+    ? `${all.length} application${all.length === 1 ? "" : "s"}: ${c.applied} waiting, ${c.interview} interview${c.interview === 1 ? "" : "s"}, ${c.offer} offer${c.offer === 1 ? "" : "s"}.${c.followUp ? ` ${c.followUp} to follow up on.` : ""}`
+    : "No applications yet. When Hepi sends one, it appears here.";
+  const rows = all
+    .map((a) => {
+      const title = [a.role, a.company].filter(Boolean).join(" at ") || a.url || "Application";
+      const link = /^https?:\/\//.test(a.url) ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>` : esc(title);
+      return `<li class="app-item">
+        <div class="row spread"><strong>${link}</strong><span class="muted">${new Date(a.appliedAt).toLocaleDateString()}${a.source === "hepi" ? " · by Hepi" : ""}${needsFollowUp(a) ? ` · <span class="badge">Follow up</span>` : ""}</span></div>
+        <div class="row"><select data-app-status="${esc(a.id)}" aria-label="Status of ${esc(title)}">${STATUSES.map((s) => `<option value="${s}" ${s === a.status ? "selected" : ""}>${STATUS_LABEL[s]}</option>`).join("")}</select>
+        <button class="btn" data-set="removeApp:${esc(a.id)}" aria-label="Remove ${esc(title)}">Remove</button></div>
+        <textarea data-app-notes="${esc(a.id)}" aria-label="Notes for ${esc(title)}" placeholder="Notes: interview date, contact, salary…">${esc(a.notes)}</textarea>
+      </li>`;
+    })
+    .join("");
+  return `
+    <h2 id="appsH">Job applications</h2>
+    <p class="muted" role="status">${esc(summary)}</p>
+    ${rows ? `<ul class="apps">${rows}</ul>` : ""}
+    <div class="field"><label for="appCompany">Company</label><input id="appCompany" autocomplete="off"></div>
+    <div class="field"><label for="appRole">Job title</label><input id="appRole" autocomplete="off"></div>
+    <div class="field"><label for="appUrl">Link to the job (optional)</label><input id="appUrl" type="url" placeholder="https://"></div>
+    <div class="row"><button class="btn primary" data-set="addApp">Add application</button>${all.length ? `<button class="btn" data-set="exportApps">Save as spreadsheet (CSV)</button>` : ""}</div>
+    <p class="muted" id="appsStatus" role="status"></p>`;
+}
+
 /** Hepi Pro, only in builds that can have a paywall. */
 function planSection(pro: Awaited<ReturnType<typeof hepi.plan>>): string {
   const st = pro.state;
@@ -230,6 +260,7 @@ async function renderSettings() {
   if (!box) return;
   const data = await hepi.settings();
   const pro = await hepi.plan();
+  const apps = await hepi.applications();
   const p: Profile = data.profile;
   const st = data.settings;
   const f = (id: keyof Profile, label: string, type = "text") =>
@@ -258,6 +289,7 @@ async function renderSettings() {
     <div class="row"><button class="btn primary" data-set="saveControl">Save</button></div>
     <p class="muted" id="controlStatus" role="status"></p>
 
+    ${applicationsSection(apps)}
     <h2>My profile</h2>
     <p class="muted">Hepi fills things in from this. It never makes up facts.</p>
     <div class="row"><button class="btn" data-set="import">Import from Hepi for your browser…</button></div>
@@ -305,6 +337,11 @@ async function settingsAction(act: string) {
     }
   };
   const val = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
+  if (act.startsWith("removeApp:")) {
+    if (!confirm("Remove this application from your list?")) return;
+    await hepi.removeApplication(act.slice(10));
+    return renderSettings();
+  }
   if (act.startsWith("browser:")) {
     say("browserStatus", "Setting up…");
     const r = await hepi.setUpBrowser(act.slice(8));
@@ -375,6 +412,16 @@ async function settingsAction(act: string) {
       const folder = await hepi.showExtensionFolder();
       return say("browserStatus", `Folder shown, and its location copied: ${folder}`);
     }
+    case "addApp": {
+      const problem = await hepi.addApplication({ company: val("appCompany"), role: val("appRole"), url: val("appUrl") });
+      if (problem) return say("appsStatus", problem, false);
+      await renderSettings();
+      return say("appsStatus", "Added.");
+    }
+    case "exportApps": {
+      const where = await hepi.exportApplications();
+      return where ? say("appsStatus", `Saved to ${where}.`) : undefined;
+    }
     case "deleteAll":
       if (!confirm("Delete your API key, profile, saved answers and activity from Hepi Desktop? This can't be undone.")) return;
       await hepi.deleteAll();
@@ -404,6 +451,8 @@ app.addEventListener("submit", (e) => {
 app.addEventListener("change", (e) => {
   const t = e.target as HTMLSelectElement;
   if (t.id === "mode") hepi.send({ type: "setMode", mode: t.value as ControlMode });
+  if (t.dataset.appStatus) void hepi.updateApplication(t.dataset.appStatus, { status: t.value as AppStatus }).then(renderSettings);
+  if (t.dataset.appNotes) void hepi.updateApplication(t.dataset.appNotes, { notes: (t as unknown as HTMLTextAreaElement).value });
 });
 
 app.addEventListener("click", (e) => {

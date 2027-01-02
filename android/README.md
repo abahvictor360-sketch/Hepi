@@ -21,6 +21,9 @@ Hepi floats over every app as a small **H** bubble. Tap it, say or type what you
 
 **Always, in code:** Hepi asks before sending, paying, buying, deleting, installing, agreeing or submitting. It never types passwords, sign-in codes or card details. It hands CAPTCHAs to you. It won't act in permission screens, app installers or its own settings. It reads the screen only while a task runs or Guide me is on.
 
+### Job applications
+Every job application Hepi sends from an app is added to **Job applications** (open it from the main screen). The AI records it when it finishes, and if it forgets, Hepi adds it as soon as you approve the final Submit on an application screen. You can add your own, set a status, keep notes, see **Follow up** after a week with no news, and share the list as a spreadsheet through email, Drive or any app. The list stays on your phone.
+
 ## Build
 
 Needs JDK 17 or newer and the Android SDK (platform 36).

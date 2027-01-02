@@ -1,0 +1,113 @@
+package app.hepi.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Job-application tracker on the phone (same rules as the extension's shared/applications.ts):
+ * every application Hepi sends, and any the person adds, with status, notes and a nudge to follow
+ * up after a week with no news. Kept on the phone only.
+ */
+object Applications {
+    enum class Status(val id: String, val label: String) {
+        APPLIED("applied", "Applied"),
+        INTERVIEW("interview", "Interview"),
+        OFFER("offer", "Offer"),
+        REJECTED("rejected", "Not selected"),
+        WITHDRAWN("withdrawn", "Withdrawn"),
+    }
+
+    data class Entry(
+        val id: String,
+        val company: String,
+        val role: String,
+        /** A web address, or where it was sent from (e.g. "LinkedIn app"). */
+        val where: String,
+        val status: Status = Status.APPLIED,
+        val appliedAt: Long,
+        val updatedAt: Long = appliedAt,
+        val notes: String = "",
+        val byHepi: Boolean = false,
+    ) {
+        val title get() = listOf(role, company).filter { it.isNotBlank() }.joinToString(" at ").ifBlank { where.ifBlank { "Application" } }
+    }
+
+    const val MAX = 500
+    const val FOLLOW_UP_DAYS = 7
+    private const val DAY = 86_400_000L
+
+    private fun clean(s: String, max: Int) = s.replace(Regex("\\s+"), " ").trim().take(max)
+
+    fun new(company: String, role: String, where: String, byHepi: Boolean, now: Long = System.currentTimeMillis()) =
+        Entry("a${now.toString(36)}${(1000..9999).random()}", clean(company, 120), clean(role, 160), clean(where, 600), appliedAt = now, byHepi = byHepi)
+
+    /** The same job: same company and role (case and spacing ignored), or the same web address. */
+    private fun same(a: Entry, b: Entry): Boolean {
+        val norm = { s: String -> s.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "") }
+        if (a.where.startsWith("http") && a.where == b.where) return true
+        return a.company.isNotBlank() && a.role.isNotBlank() && norm(a.company) == norm(b.company) && norm(a.role) == norm(b.role)
+    }
+
+    /** Adds an entry, or refreshes the one for the same job (never overwriting what the person typed). */
+    fun upsert(list: List<Entry>, e: Entry): List<Entry> {
+        val i = list.indexOfFirst { same(it, e) }
+        if (i < 0) return (listOf(e) + list).take(MAX)
+        val old = list[i]
+        val merged = old.copy(company = old.company.ifBlank { e.company }, role = old.role.ifBlank { e.role }, where = old.where.ifBlank { e.where }, updatedAt = e.updatedAt)
+        return listOf(merged) + list.filterIndexed { j, _ -> j != i }
+    }
+
+    fun update(list: List<Entry>, id: String, status: Status? = null, notes: String? = null, now: Long = System.currentTimeMillis()) =
+        list.map { if (it.id == id) it.copy(status = status ?: it.status, notes = notes?.take(2000) ?: it.notes, updatedAt = now) else it }
+
+    fun needsFollowUp(e: Entry, now: Long = System.currentTimeMillis()) = e.status == Status.APPLIED && now - maxOf(e.appliedAt, e.updatedAt) >= FOLLOW_UP_DAYS * DAY
+
+    fun summary(list: List<Entry>): String {
+        if (list.isEmpty()) return "No applications yet. When Hepi sends one, it appears here."
+        val waiting = list.count { it.status == Status.APPLIED }
+        val interviews = list.count { it.status == Status.INTERVIEW }
+        val offers = list.count { it.status == Status.OFFER }
+        val follow = list.count { needsFollowUp(it) }
+        fun n(k: Int, w: String) = "$k $w${if (k == 1) "" else "s"}"
+        return "${n(list.size, "application")}: $waiting waiting, ${n(interviews, "interview")}, ${n(offers, "offer")}." + if (follow > 0) " $follow to follow up on." else ""
+    }
+
+    /** A spreadsheet of the list that can't run formulas when opened. */
+    fun csv(list: List<Entry>): String {
+        fun cell(v: String): String {
+            val safe = if (v.isNotEmpty() && v[0] in "=+-@\t\r") "'$v" else v
+            return if (safe.any { it == '"' || it == ',' || it == '\n' }) "\"${safe.replace("\"", "\"\"")}\"" else safe
+        }
+        val day = { t: Long -> java.time.Instant.ofEpochMilli(t).toString().take(10) }
+        val rows = list.map { e -> listOf(e.company, e.role, e.status.label, day(e.appliedAt), day(e.updatedAt), e.where, e.notes, if (e.byHepi) "Hepi" else "You").joinToString(",") { cell(it) } }
+        return (listOf("Company,Role,Status,Applied,Last update,Where,Notes,Added by") + rows).joinToString("\r\n") + "\r\n"
+    }
+
+    private val JOB_WORDS = Regex("\\b(apply|application|applicant|resume|résumé|\\bcv\\b|cover letter|vacanc|job|position|career|recruit|hiring|easy apply)", RegexOption.IGNORE_CASE)
+
+    /** The screen is part of a job application (for noticing one Hepi sent without being told). */
+    fun looksLikeApplication(s: Screen) = JOB_WORDS.containsMatchIn("${s.appName} ${s.title} ${s.nodes.take(80).joinToString(" ") { it.label }}")
+
+    fun toJson(list: List<Entry>): String = JSONArray(list.map { e ->
+        JSONObject().put("id", e.id).put("company", e.company).put("role", e.role).put("where", e.where).put("status", e.status.id)
+            .put("appliedAt", e.appliedAt).put("updatedAt", e.updatedAt).put("notes", e.notes).put("byHepi", e.byHepi)
+    }).toString()
+
+    fun fromJson(text: String?): List<Entry> = runCatching {
+        val a = JSONArray(text ?: "[]")
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            Entry(
+                o.getString("id"), o.optString("company"), o.optString("role"), o.optString("where"),
+                Status.entries.firstOrNull { it.id == o.optString("status") } ?: Status.APPLIED,
+                o.optLong("appliedAt"), o.optLong("updatedAt"), o.optString("notes"), o.optBoolean("byHepi"),
+            )
+        }
+    }.getOrDefault(emptyList())
+}
+
+/** Where the app keeps the list (SharedPreferences on the phone, a list in tests). */
+interface ApplicationBook {
+    fun all(): List<Applications.Entry>
+    fun put(all: List<Applications.Entry>)
+}

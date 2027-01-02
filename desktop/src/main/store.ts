@@ -1,5 +1,6 @@
 // Local storage for Hepi Desktop: one JSON file in the app's user-data folder.
 // The API key is encrypted with the operating system's keychain when available.
+import { STATUSES, newApplication, upsert, type Application } from "../shared/applications";
 import { app, safeStorage } from "electron";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -29,6 +30,8 @@ interface FileShape {
   profile: Profile;
   savedAnswers: SavedAnswer[];
   log: LogEntry[];
+  /** Job applications (see shared/applications.ts). */
+  applications: Application[];
 }
 
 const DEFAULTS: FileShape = {
@@ -36,6 +39,7 @@ const DEFAULTS: FileShape = {
   profile: EMPTY_PROFILE,
   savedAnswers: [],
   log: [],
+  applications: [],
 };
 
 export class Store {
@@ -58,6 +62,7 @@ export class Store {
       profile: { ...EMPTY_PROFILE, ...loaded.profile },
       savedAnswers: loaded.savedAnswers ?? [],
       log: loaded.log ?? [],
+      applications: Array.isArray(loaded.applications) ? loaded.applications : [],
     };
   }
 
@@ -116,6 +121,15 @@ export class Store {
     this.save();
   }
 
+  get applications(): Application[] {
+    return this.data.applications;
+  }
+
+  setApplications(list: Application[]) {
+    this.data.applications = list;
+    this.save();
+  }
+
   get savedAnswers(): SavedAnswer[] {
     return this.data.savedAnswers;
   }
@@ -128,7 +142,7 @@ export class Store {
   }
 
   /** Bring in the profile and saved answers from a Hepi browser-extension export file. */
-  importExtensionExport(json: string): { profile: boolean; answers: number } {
+  importExtensionExport(json: string): { profile: boolean; answers: number; applications: number } {
     const data = JSON.parse(json);
     let profile = false;
     if (data.profile && typeof data.profile === "object") {
@@ -148,9 +162,20 @@ export class Store {
         }
       }
     }
-    if (!profile && !answers) throw new Error("That file doesn't look like a Hepi export.");
+    // Applications tracked by Hepi in the browser come along too (the same job stays one entry).
+    let applications = 0;
+    if (Array.isArray(data.applications)) {
+      for (const a of data.applications) {
+        if (!a || (typeof a.company !== "string" && typeof a.role !== "string")) continue;
+        let one = newApplication({ company: a.company, role: a.role, url: typeof a.url === "string" ? a.url : "", notes: typeof a.notes === "string" ? a.notes : "", source: a.source === "hepi" ? "hepi" : "you", now: Number(a.appliedAt) || Date.now() });
+        if (STATUSES.includes(a.status)) one = { ...one, status: a.status };
+        this.data.applications = upsert(this.data.applications, one);
+        applications++;
+      }
+    }
+    if (!profile && !answers && !applications) throw new Error("That file doesn't look like a Hepi export.");
     this.save();
-    return { profile, answers };
+    return { profile, answers, applications };
   }
 
   log(kind: string, text: string) {

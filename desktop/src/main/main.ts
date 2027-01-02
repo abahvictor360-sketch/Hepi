@@ -1,6 +1,6 @@
 // Hepi Desktop: main process. Owns the floating window, tray, hotkeys, the agent and Guide me.
 import { BrowserWindow, Menu, Tray, app, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from "electron";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AppState, BrowserEntry, BrowserSetupResult, ControlMode, Profile, TaskView, ToMain } from "../shared/types";
@@ -10,6 +10,7 @@ import { DesktopTask } from "./agent";
 import { ScreenGuide } from "./guide";
 import { makeInput } from "./input";
 import { Plan } from "./plan";
+import { newApplication, toCsv, update as updateApplication, upsert as upsertApplication, type AppStatus } from "../shared/applications";
 import { type Shot, capture, difference, fingerprint, zoom } from "./screen";
 import { type Settings, Store } from "./store";
 import { configureStoreIds, detectBrowsers, offerInBrowser, openExtensionsPage, prepareFolder, runningBrowsers, STORE_IDS, statusOf, type BrowserInfo } from "./browsers";
@@ -340,6 +341,12 @@ function runTask(goal: string) {
     profile: () => store.profile,
     savedAnswers: () => store.savedAnswers,
     saveAnswer: (q, a) => store.saveAnswer(q, a),
+    recordApplication: ({ company, role, url }) => {
+      const a = newApplication({ company, role, url, source: "hepi" });
+      if (!a.company && !a.role) return null;
+      store.setApplications(upsertApplication(store.applications, a));
+      return [a.role, a.company].filter(Boolean).join(" at ");
+    },
     log: (k, t) => store.log(k, t),
     client: makeClient,
     computer: {
@@ -443,10 +450,31 @@ function registerIpc() {
     if (pick.canceled || !pick.filePaths[0]) return { ok: false, message: "" };
     try {
       const r = store.importExtensionExport(readFileSync(pick.filePaths[0], "utf8"));
-      return { ok: true, message: `Imported your profile${r.answers ? ` and ${r.answers} saved answer${r.answers === 1 ? "" : "s"}` : ""}.` };
+      const extra = [r.answers ? `${r.answers} saved answer${r.answers === 1 ? "" : "s"}` : "", r.applications ? `${r.applications} application${r.applications === 1 ? "" : "s"}` : ""].filter(Boolean);
+      return { ok: true, message: `Imported your profile${extra.length ? ` and ${extra.join(" and ")}` : ""}.` };
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
+  });
+  // Job applications
+  ipcMain.handle("hepi:applications", () => store.applications);
+  ipcMain.handle("hepi:addApplication", (_e, f: { company?: string; role?: string; url?: string }) => {
+    const url = String(f?.url ?? "").trim();
+    if (url && !/^https?:\/\//.test(url)) return "The link should start with https://";
+    const a = newApplication({ company: String(f?.company ?? ""), role: String(f?.role ?? ""), url, source: "you" });
+    if (!a.company && !a.role) return "Add the company or the job title.";
+    store.setApplications(upsertApplication(store.applications, a));
+    return null;
+  });
+  ipcMain.handle("hepi:updateApplication", (_e, id: string, patch: { status?: AppStatus; notes?: string }) => {
+    store.setApplications(updateApplication(store.applications, String(id), { status: patch?.status, notes: typeof patch?.notes === "string" ? patch.notes : undefined }));
+  });
+  ipcMain.handle("hepi:removeApplication", (_e, id: string) => store.setApplications(store.applications.filter((a) => a.id !== String(id))));
+  ipcMain.handle("hepi:exportApplications", async () => {
+    const r = await dialog.showSaveDialog(win!, { title: "Save your applications", defaultPath: `hepi-applications-${new Date().toISOString().slice(0, 10)}.csv`, filters: [{ name: "Spreadsheet (CSV)", extensions: ["csv"] }] });
+    if (r.canceled || !r.filePath) return "";
+    writeFileSync(r.filePath, toCsv(store.applications));
+    return r.filePath;
   });
   ipcMain.handle("hepi:browsers", (): BrowserEntry[] => {
     refreshBrowsers();

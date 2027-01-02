@@ -91,6 +91,7 @@ class MainActivity : Activity() {
             setSelection(GUIDE_SECONDS.indexOf(prefs.guideSeconds).takeIf { it >= 0 } ?: 1)
         }
         findViewById<Button>(R.id.saveYou).setOnClickListener { saveYou() }
+        findViewById<Button>(R.id.openApplications).setOnClickListener { startActivity(Intent(this, ApplicationsActivity::class.java)) }
         findViewById<Button>(R.id.useLicense).setOnClickListener {
             val box = findViewById<EditText>(R.id.licenseKey)
             val problem = PlanStore(this).activate(box.text.toString())
@@ -128,6 +129,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         showPlan()
+        prefs.applications.all().takeIf { it.isNotEmpty() }?.let { findViewById<TextView>(R.id.appsSummary).text = app.hepi.core.Applications.summary(it) }
         lifecycleScopeRefresh()
         findViewById<TextView>(R.id.status).setText(if (HepiService.running) R.string.status_on else R.string.status_off)
         findViewById<Button>(R.id.allowMic).isEnabled = checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED

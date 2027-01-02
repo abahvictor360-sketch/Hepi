@@ -52,6 +52,15 @@
     <string name="memory">Remember tasks and repeat them without the AI</string>
     <string name="memory_hint">Ask for the same thing in the same app again and Hepi repeats the steps it took last time: free, quick and offline. Every step still gets the usual checks and approvals, and the AI takes over if the screen has changed. Memory stays on this phone.</string>
     <string name="forget_memory">Forget remembered tasks</string>
+    <string name="applications_title">Job applications</string>
+    <string name="applications_lead">Every application Hepi sends is added here, and you can add your own. Keep the status up to date and Hepi reminds you to follow up after a week with no news. This list stays on your phone.</string>
+    <string name="applications_card">Every job application Hepi sends goes on one list, with its status, your notes and a reminder to follow up.</string>
+    <string name="open_applications">Open my applications</string>
+    <string name="add_application">Add application</string>
+    <string name="share_spreadsheet">Share as spreadsheet</string>
+    <string name="open_job">Open the job</string>
+    <string name="edit_notes">Notes</string>
+    <string name="remove">Remove</string>
     <string name="pro_title">Hepi Pro</string>
     <string name="license_key">Licence key</string>
     <string name="license_hint">HEPI1.…</string>
