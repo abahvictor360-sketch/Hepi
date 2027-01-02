@@ -1,5 +1,5 @@
 // Hepi Desktop panel. Renders the state the main process sends; sends back what the user does.
-import { STATUSES, STATUS_LABEL, counts, needsFollowUp, type AppStatus, type Application } from "../shared/applications";
+import { STATUSES, STATUS_LABEL, summary as appSummary, needsFollowUp, type AppStatus, type Application } from "../shared/applications";
 import { ICONS, MARK } from "../../../extension/src/content/icons";
 import type { HepiApi } from "../preload";
 import type { AppState, ControlMode, GuideView, Need, Profile, TaskView } from "../shared/types";
@@ -212,10 +212,7 @@ function foot(v: TaskView, busy: boolean, s: AppState) {
 
 /** Job applications: what Hepi sent and what you added, with status, notes and follow-ups. */
 function applicationsSection(all: Application[]): string {
-  const c = counts(all);
-  const summary = all.length
-    ? `${all.length} application${all.length === 1 ? "" : "s"}: ${c.applied} waiting, ${c.interview} interview${c.interview === 1 ? "" : "s"}, ${c.offer} offer${c.offer === 1 ? "" : "s"}.${c.followUp ? ` ${c.followUp} to follow up on.` : ""}`
-    : "No applications yet. When Hepi sends one, it appears here.";
+  const summary = appSummary(all);
   const rows = all
     .map((a) => {
       const title = [a.role, a.company].filter(Boolean).join(" at ") || a.url || "Application";

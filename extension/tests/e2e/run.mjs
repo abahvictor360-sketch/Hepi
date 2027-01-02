@@ -102,6 +102,9 @@ try {
   await panel.locator("text=Fill this form").waitFor();
   await page.screenshot({ path: `${shots}/1-idle.png` });
   step("panel opens with quick actions");
+  await panel.locator("button", { hasText: "How well do I fit?" }).waitFor();
+  await panel.locator("button", { hasText: "Write a cover letter" }).waitFor();
+  step("job page: fit check, cover letter and save buttons shown");
 
   await panel.locator("button", { hasText: "Fill this form" }).click();
 
@@ -197,6 +200,23 @@ try {
   // Stop with Esc: start a question task and stop it at once.
   await panel.locator("button", { hasText: "New task" }).click();
   await panel.locator("text=What's on this page?").waitFor();
+
+  // Save a job from the panel, then a week passes with no news: the follow-up reminder.
+  await panel.locator("button", { hasText: "Save this job" }).click();
+  await panel.locator("button", { hasText: "Saved to your list" }).waitFor();
+  let apps = (await sw.evaluate(() => chrome.storage.local.get("applications"))).applications;
+  assert.equal(apps.length, 2);
+  assert.equal(apps[0].status, "saved");
+  await sw.evaluate(() =>
+    chrome.storage.local.get("applications").then(({ applications }) =>
+      chrome.storage.local.set({ applications: applications.map((a) => (a.status === "applied" ? { ...a, appliedAt: a.appliedAt - 9 * 86400000, updatedAt: a.updatedAt - 9 * 86400000 } : a)) }),
+    ),
+  );
+  await panel.locator(".followup", { hasText: "no news for a week" }).waitFor();
+  assert.equal(await sw.evaluate(() => chrome.action.getBadgeText({})), "1");
+  await panel.locator(".followup").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${shots}/5c-jobs.png` });
+  step("job saved from the panel; follow-up reminder in the panel and on the toolbar icon");
 
   // Dark mode screenshot of the panel.
   await page.emulateMedia({ colorScheme: "dark" });

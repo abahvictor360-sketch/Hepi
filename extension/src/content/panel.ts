@@ -1,4 +1,5 @@
 // The Hepi overlay: a draggable bubble, the floating panel and the on-page focus ring.
+import { STATUS_LABEL, followUpGoal, jobKey, looksLikeJobPage, needsFollowUp, type Application } from "../shared/applications";
 import type { ControlMode, FilledField, GuideView, NeedsYou, StepItem, TaskView, TextEdit, ToBackground , MicState } from "../shared/types";
 import { GUIDE_OFF, IDLE_VIEW } from "../shared/types";
 import { renderMarkdown, plainText } from "./markdown";
@@ -53,6 +54,10 @@ export class Panel {
   private raf = 0;
   private lastT = 0;
 
+  /** The job tracker, read from this browser's storage, for the job buttons and follow-up reminder. */
+  private applications: Application[] = [];
+  private lastRender?: [TaskView, ControlMode, boolean, GuideView];
+
   constructor(private send: (msg: ToBackground) => void) {
     this.host = document.createElement("div");
     this.host.id = HEPI_HOST_ID;
@@ -66,6 +71,22 @@ export class Panel {
     this.applyPosition();
     addEventListener("resize", () => this.snapToEdge(0, 0, false));
     addEventListener("scroll", () => this.placeRing(), { passive: true, capture: true });
+    const loadApps = () =>
+      chrome.storage.local.get("applications").then((r) => {
+        this.applications = Array.isArray(r.applications) ? r.applications : [];
+        if (this.lastRender && this.view.status === "idle") this.render(...this.lastRender);
+      }, () => {});
+    void loadApps();
+    chrome.storage.onChanged.addListener((c, area) => area === "local" && c.applications && void loadApps());
+  }
+
+  /** This page is a job posting, and whether it's already on the person's list. */
+  private jobHere(): { isJob: boolean; tracked?: Application } {
+    const heading = document.querySelector("h1")?.textContent?.trim() ?? "";
+    const isJob = looksLikeJobPage(document.title, heading, location.href);
+    if (!isJob) return { isJob };
+    const key = jobKey(location.href);
+    return { isJob, tracked: this.applications.find((a) => a.url && jobKey(a.url) === key) };
   }
 
   // ---------- Build ----------
@@ -172,6 +193,7 @@ export class Panel {
   }
 
   render(view: TaskView, mode: ControlMode, hasApiKey: boolean, guide: GuideView = GUIDE_OFF) {
+    this.lastRender = [view, mode, hasApiKey, guide];
     const wasNeed = this.view.needsYou?.id;
     this.view = view;
     this.guide = guide;
@@ -298,8 +320,36 @@ export class Panel {
     </div>`;
   }
 
+  /** On job pages: fit check, cover letter, save. Anywhere: a reminder about applications with no news. */
+  private jobsBlock() {
+    const job = this.jobHere();
+    const due = this.applications.filter((a) => needsFollowUp(a)).length;
+    const parts: string[] = [];
+    if (job.isJob) {
+      const saved = job.tracked
+        ? `<button class="btn" disabled aria-disabled="true">${ICONS.check}${job.tracked.status === "saved" ? "Saved to your list" : `On your list: ${esc(STATUS_LABEL[job.tracked.status])}`}</button>`
+        : `<button class="btn" data-act="save-job">${ICONS.doc}Save this job</button>`;
+      parts.push(`<div class="jobs" role="group" aria-label="This job">
+        <div class="eyebrow">${ICONS.form}This job</div>
+        <div class="chips">
+          <button class="btn" data-goal="Read this job posting and compare it with my profile. Tell me plainly how well I match: the requirements I clearly meet, the ones I don't or that my profile doesn't show, and what to highlight if I apply. Keep it short. Don't fill in or submit anything.">${ICONS.eye}How well do I fit?</button>
+          <button class="btn" data-goal="Write a cover letter for this job using only facts from my profile (ask me for anything important that's missing). Under 300 words, in my own natural voice, specific to this job. Show it in the chat for me to review. Don't type it anywhere or submit anything.">${ICONS.pen}Write a cover letter</button>
+          ${saved}
+        </div>
+      </div>`);
+    }
+    if (due) {
+      parts.unshift(`<div class="followup" role="status">
+        <p>${due} job application${due === 1 ? " has" : "s have"} had no news for a week. A short follow-up can help.</p>
+        <div class="row"><button class="btn primary" data-goal="${esc(followUpGoal(this.applications))}">Draft follow-ups</button>
+        <button class="btn" data-act="see-applications">See my list</button></div>
+      </div>`);
+    }
+    return parts.join("");
+  }
+
   private idleBlock(guideOn = false) {
-    return `${guideOn ? "" : `<p class="intro">I can read and sum up pages, research a topic, fill in forms, fix your writing and listen to audio. Type or press the mic to talk. I'll ask before anything important.</p>`}
+    return `${this.jobsBlock()}${guideOn ? "" : `<p class="intro">I can read and sum up pages, research a topic, fill in forms, fix your writing and listen to audio. Type or press the mic to talk. I'll ask before anything important.</p>`}
       <div class="chips">
         <button class="btn primary" data-goal="Fill in this form for me using my profile, page by page. Show me everything for review before it is submitted.">${ICONS.form}Fill this form</button>
         <button class="btn" data-goal="Find the text box I was writing in (or the main one on this page) and proofread it. Fix spelling, grammar and punctuation with correct_text, keeping my meaning and tone.">${ICONS.pen}Fix my writing</button>
@@ -479,6 +529,10 @@ export class Panel {
       }
       case "settings":
         return this.send({ type: "openSettings" });
+      case "save-job":
+        return this.send({ type: "saveJob", url: location.href, title: document.title, heading: document.querySelector("h1")?.textContent?.trim() ?? "" });
+      case "see-applications":
+        return this.send({ type: "openSettings", section: "applications" });
       case "guide":
         return this.send({ type: "guide", on: !this.guide.on });
       case "guide-resume":

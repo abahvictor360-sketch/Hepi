@@ -39,6 +39,7 @@
   "permissions": [
     "storage",
     "unlimitedStorage",
+    "alarms",
     "offscreen",
     "contextMenus",
     "declarativeNetRequestWithHostAccess",

@@ -10,6 +10,7 @@ import org.json.JSONObject
  */
 object Applications {
     enum class Status(val id: String, val label: String) {
+        SAVED("saved", "Want to apply"),
         APPLIED("applied", "Applied"),
         INTERVIEW("interview", "Interview"),
         OFFER("offer", "Offer"),
@@ -53,7 +54,9 @@ object Applications {
         val i = list.indexOfFirst { same(it, e) }
         if (i < 0) return (listOf(e) + list).take(MAX)
         val old = list[i]
-        val merged = old.copy(company = old.company.ifBlank { e.company }, role = old.role.ifBlank { e.role }, where = old.where.ifBlank { e.where }, updatedAt = e.updatedAt)
+        var merged = old.copy(company = old.company.ifBlank { e.company }, role = old.role.ifBlank { e.role }, where = old.where.ifBlank { e.where }, updatedAt = e.updatedAt)
+        // A saved job that has now been sent becomes an application, dated today.
+        if (old.status == Status.SAVED && e.status == Status.APPLIED) merged = merged.copy(status = Status.APPLIED, appliedAt = e.appliedAt, byHepi = e.byHepi)
         return listOf(merged) + list.filterIndexed { j, _ -> j != i }
     }
 
@@ -64,12 +67,14 @@ object Applications {
 
     fun summary(list: List<Entry>): String {
         if (list.isEmpty()) return "No applications yet. When Hepi sends one, it appears here."
+        val saved = list.count { it.status == Status.SAVED }
         val waiting = list.count { it.status == Status.APPLIED }
         val interviews = list.count { it.status == Status.INTERVIEW }
         val offers = list.count { it.status == Status.OFFER }
         val follow = list.count { needsFollowUp(it) }
         fun n(k: Int, w: String) = "$k $w${if (k == 1) "" else "s"}"
-        return "${n(list.size, "application")}: $waiting waiting, ${n(interviews, "interview")}, ${n(offers, "offer")}." + if (follow > 0) " $follow to follow up on." else ""
+        return "${n(list.size - saved, "application")}: $waiting waiting, ${n(interviews, "interview")}, ${n(offers, "offer")}." +
+            (if (saved > 0) " $saved saved to apply to." else "") + if (follow > 0) " $follow to follow up on." else ""
     }
 
     /** A spreadsheet of the list that can't run formulas when opened. */

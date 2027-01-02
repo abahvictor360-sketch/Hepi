@@ -338,7 +338,8 @@ export type ToBackground =
   | { type: "pageChanged" }
   | { type: "showSuggestion"; elementId: string }
   | { type: "contextTask"; goal: string }
-  | { type: "mic"; action: "start" | "stop" | "cancel" };
+  | { type: "mic"; action: "start" | "stop" | "cancel" }
+  | { type: "saveJob"; url: string; title: string; heading: string };
 
 // background -> content
 export type ToContent =

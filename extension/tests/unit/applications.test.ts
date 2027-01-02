@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { companyFromUrl, counts, jobKey, looksLikeJobApplication, needsFollowUp, newApplication, toCsv, update, upsert } from "../../src/shared/applications";
+import { companyFromUrl, followUpGoal, looksLikeJobPage, roleFromTitle, summary, counts, jobKey, looksLikeJobApplication, needsFollowUp, newApplication, toCsv, update, upsert } from "../../src/shared/applications";
 
 const DAY = 86_400_000;
 
@@ -45,5 +45,32 @@ describe("job application tracker", () => {
     expect(looksLikeJobApplication("Checkout: pay now")).toBe(false);
     expect(companyFromUrl("https://careers.acme.com/apply")).toBe("Acme");
     expect(companyFromUrl("https://jobs.lever.co/x")).toBe("");
+  });
+
+  it("turns a saved job into an application when it's sent", () => {
+    const saved = newApplication({ role: "Designer", url: "https://acme.com/jobs/9", status: "saved", now: 1000 });
+    expect(saved.status).toBe("saved");
+    const sent = newApplication({ company: "Acme", url: "https://acme.com/jobs/9/apply", source: "hepi", now: 5000 });
+    const [one] = upsert([saved], sent);
+    expect(one).toMatchObject({ status: "applied", appliedAt: 5000, source: "hepi", company: "Acme", role: "Designer" });
+    // An application already past "applied" is never pushed back.
+    const later = update([one], one.id, { status: "interview" });
+    expect(upsert(later, sent)[0].status).toBe("interview");
+    expect(summary([saved])).toContain("1 saved to apply to");
+  });
+
+  it("asks only for drafts when following up", () => {
+    const old = newApplication({ company: "Acme", role: "Developer", now: Date.now() - 9 * DAY });
+    const goal = followUpGoal([old, newApplication({ company: "New" })]);
+    expect(goal).toContain("Developer at Acme");
+    expect(goal).not.toContain("New");
+    expect(goal).toMatch(/Don't send anything/);
+  });
+
+  it("spots job pages and cleans up job titles", () => {
+    expect(looksLikeJobPage("Acme", "", "https://boards.greenhouse.io/acme/jobs/123")).toBe(true);
+    expect(looksLikeJobPage("Senior Analyst", "Apply now", "https://acme.com/x")).toBe(true);
+    expect(looksLikeJobPage("Recipes", "Jollof rice", "https://food.example/rice")).toBe(false);
+    expect(roleFromTitle("Apply for Junior Developer | Acme Careers")).toBe("Junior Developer");
   });
 });

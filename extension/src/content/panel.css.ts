@@ -211,6 +211,12 @@ export const PANEL_CSS = /* css */ `
 .notice strong { color: var(--label); font-weight: 600; }
 .notice .quick { margin-top: 10px; }
 
+.jobs { display: grid; gap: 8px; margin-bottom: 10px; }
+.jobs .eyebrow { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--accent-text); }
+.jobs .eyebrow svg { width: 14px; height: 14px; }
+.jobs .btn[disabled] { opacity: 1; color: var(--label-2); cursor: default; }
+.followup { background: var(--surface); box-shadow: var(--card-shadow); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; display: grid; gap: 8px; }
+.followup p { margin: 0; color: var(--label); font-size: 13.5px; }
 .intro { margin: 2px 2px 0; color: var(--label-2); font-size: 13.5px; text-wrap: pretty; }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

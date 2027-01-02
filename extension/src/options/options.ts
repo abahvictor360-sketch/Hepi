@@ -23,7 +23,7 @@ import {
   getApplications,
   setApplications,
 } from "../shared/storage";
-import { STATUSES, STATUS_LABEL, counts, needsFollowUp, newApplication, toCsv, update as updateApplication, upsert as upsertApplication, type AppStatus } from "../shared/applications";
+import { STATUSES, STATUS_LABEL, summary as appSummary, needsFollowUp, newApplication, toCsv, update as updateApplication, upsert as upsertApplication, type AppStatus } from "../shared/applications";
 import { MAX_DOC_BYTES, base64ToBytes, docxText, formatOf, newDocId, sizeLabel } from "../shared/docs";
 import { DOCUMENT_KINDS, SPEECH_MODELS } from "../shared/types";
 import { isReady, listCloudModels, listLocalModels, makeModelClient, pullOllamaModel } from "../background/providers";
@@ -822,10 +822,7 @@ void renderPlan();
 
 async function renderApplications() {
   const all = await getApplications();
-  const c = counts(all);
-  $("appSummary").textContent = all.length
-    ? `${all.length} application${all.length === 1 ? "" : "s"}: ${c.applied} waiting, ${c.interview} interview${c.interview === 1 ? "" : "s"}, ${c.offer} offer${c.offer === 1 ? "" : "s"}.${c.followUp ? ` ${c.followUp} to follow up on.` : ""}`
-    : "No applications yet. When Hepi sends one, it appears here.";
+  $("appSummary").textContent = appSummary(all);
   const filter = $<HTMLSelectElement>("appFilter").value;
   const shown = all.filter((a) => filter === "all" || (filter === "followup" ? needsFollowUp(a) : a.status === filter));
   const list = $("appList");
@@ -838,7 +835,7 @@ async function renderApplications() {
     li.innerHTML = `
       <div class="head">
         <span class="q">${safeUrl ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(title)}</a>` : escapeHtml(title)}</span>
-        <span class="meta">Applied ${new Date(a.appliedAt).toLocaleDateString()}${a.source === "hepi" ? " by Hepi" : ""}${needsFollowUp(a) ? ` · <span class="badge">Follow up</span>` : ""}</span>
+        <span class="meta">${a.status === "saved" ? "Saved" : "Applied"} ${new Date(a.appliedAt).toLocaleDateString()}${a.source === "hepi" ? " by Hepi" : ""}${needsFollowUp(a) ? ` · <span class="badge">Follow up</span>` : ""}</span>
       </div>
       <div class="controls">
         <select aria-label="Status of ${escapeHtml(title)}" data-status="${escapeHtml(a.id)}">${STATUSES.map((s) => `<option value="${s}" ${s === a.status ? "selected" : ""}>${STATUS_LABEL[s]}</option>`).join("")}</select>

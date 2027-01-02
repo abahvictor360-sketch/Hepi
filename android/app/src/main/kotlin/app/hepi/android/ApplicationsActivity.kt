@@ -85,7 +85,7 @@ class ApplicationsActivity : Activity() {
             }
             card.addView(text(e.title, 16f, bold = true))
             val meta = buildString {
-                append("Applied ").append(date.format(Date(e.appliedAt)))
+                append(if (e.status == Applications.Status.SAVED) "Saved " else "Applied ").append(date.format(Date(e.appliedAt)))
                 if (e.where.isNotBlank() && !e.where.startsWith("http")) append(" · ").append(e.where)
                 if (e.byHepi) append(" · by Hepi")
                 if (Applications.needsFollowUp(e)) append(" · Follow up")

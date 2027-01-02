@@ -487,6 +487,7 @@ hepi/
 | **M24: Spend and safety** | Per-task and monthly spending limits, stuck-loop detector, warnings about text that tries to instruct Hepi, full-address approval for AI-built addresses | ✅ Done (extension; desktop has the task limit and loop detector) |
 | **M25: Task memory** | Remember finished tasks as recipes and repeat them without the AI (extension and Android) | ✅ Done |
 | **M27: Job applications** | Tracker of sent applications (recorded by the AI, or automatically on an approved submit), statuses, notes, follow-up nudges, CSV export. In the extension, the desktop app (which also imports the browser's list) and the Android app | ✅ Done |
+| **M28: Job hunting help** | On job pages: fit check against the profile, cover letter draft (review only), Save this job ("Want to apply"). Follow-up badge on the toolbar icon and drafted follow-up emails (never sent by Hepi) | ✅ Done |
 | **M26: Hepi Pro (off)** | Signed plan file switches on a paywall later; offline licence keys; `licensing/` tools | ✅ Built, off until the developer signs a plan |
 
 ### Phase 2: Hepi Desktop

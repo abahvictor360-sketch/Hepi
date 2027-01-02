@@ -117,6 +117,13 @@ Hepi handles normal dropdowns and the custom "type to search" ones many sites us
 ### Job applications
 Every application Hepi sends is added to **Applications** in settings: the job, the company, the link and the date. The AI records it when it finishes. If it doesn't, Hepi adds it anyway as soon as you approve the final submit on an application page. You can add applications you sent yourself, set each one's status (Applied, Interview, Offer, Not selected, Withdrawn), keep notes (interview dates, contacts, salary), and filter the list. After a week with no news Hepi marks an application **Follow up**. **Download as spreadsheet** saves the list as a CSV for Excel, Google Sheets or Numbers. The list stays in this browser.
 
+On a job posting, the panel shows three extra buttons:
+- **How well do I fit?** compares the job with your profile: what you clearly meet, what's missing, and what to highlight.
+- **Write a cover letter** writes one from your profile for you to review. Hepi doesn't type or submit it anywhere.
+- **Save this job** adds it to your list as **Want to apply**. When Hepi later sends the application, it becomes **Applied**.
+
+When an application has had no news for a week, a number appears on Hepi's toolbar icon and the panel offers **Draft follow-ups**: short follow-up emails, written for you to send yourself.
+
 ### Task memory
 When a task finishes, Hepi remembers the steps it took on that site. Next time you ask for the same thing there (worded a little differently is fine), it repeats them without the AI: free, quick and offline. Each step still gets the usual checks and approvals (in Confirm mode it still asks), details from your profile are read fresh, and long answers are always written fresh by the AI. If a button or field isn't there any more, or the page shows an error, the AI takes over from that point. See, forget or turn off memory in settings under **Control → Task memory**. Memory stays in this browser.
 

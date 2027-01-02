@@ -561,6 +561,11 @@ class ApplicationsTest {
         assertTrue(csv.startsWith("Company,Role,Status"))
         assertTrue(csv.contains("'=cmd()") && csv.contains("\"Dev, senior\""))
         assertEquals(1, Applications.fromJson(Applications.toJson(moved)).size)
+        val saved = Applications.new("Globex", "Analyst", "", false, now - 1000).copy(status = Applications.Status.SAVED)
+        val sent = Applications.upsert(listOf(saved), Applications.new("Globex", "Analyst", "Jobs app", true, now))
+        assertEquals(Applications.Status.APPLIED, sent[0].status)
+        assertEquals(now, sent[0].appliedAt)
+        assertTrue(Applications.summary(listOf(saved)).contains("1 saved to apply to"))
         assertTrue(Applications.fromJson("nope").isEmpty())
     }
 }

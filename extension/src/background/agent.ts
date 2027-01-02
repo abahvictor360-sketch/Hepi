@@ -5,7 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { neutralize, snapshotToText } from "../shared/format";
 import { checkAction, findInjection } from "../shared/safety";
 import { addSpend, getSpend, money } from "../shared/budget";
-import { companyFromUrl, looksLikeJobApplication, newApplication, upsert } from "../shared/applications";
+import { roleFromTitle, companyFromUrl, looksLikeJobApplication, newApplication, upsert } from "../shared/applications";
 import { appendLog, getApplications, setApplications, getDocuments, getProfile, getRecipes, getSavedAnswers, getSettings, getSiteNotes, saveAnswer, setRecipes, setSiteNotes } from "../shared/storage";
 import { lockedMessage, planState, useTask } from "./plan";
 import { findRecipe, goalKey, matchElement, recordStep, replayInput, saveRecipe, worthKeeping, type Recipe, type RecipeStep } from "../shared/memory";
@@ -284,7 +284,7 @@ export class Task {
   private async trackSent() {
     if (!this.sentApplication || this.applicationRecorded) return;
     const { url, title } = this.sentApplication;
-    const role = title.replace(/\s*[|\-–—:]\s*(apply|application|careers?|jobs?).*$/i, "").replace(/^(apply( now)?( for)?|application( for)?)[:\s-]*/i, "").trim();
+    const role = roleFromTitle(title);
     await setApplications(upsert(await getApplications(), newApplication({ company: companyFromUrl(url), role, url, source: "hepi" }))).catch(() => {});
     this.applicationRecorded = true;
     this.addStep("Added to your applications", role || url);

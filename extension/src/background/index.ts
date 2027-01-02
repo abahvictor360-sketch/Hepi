@@ -1,5 +1,6 @@
 // Background service worker: one Task and one Guide per tab, wired to that tab's frames.
-import { getSettings, saveSettings } from "../shared/storage";
+import { companyFromUrl, needsFollowUp, newApplication, roleFromTitle, upsert as upsertApplication } from "../shared/applications";
+import { getApplications, getSettings, saveSettings, setApplications } from "../shared/storage";
 import { GUIDE_OFF, IDLE_VIEW, type ControlMode, type TaskView, type ToBackground } from "../shared/types";
 import { Task } from "./agent";
 import { DICTATION_MAX_SECONDS, micStart, micStop } from "./speech";
@@ -122,6 +123,13 @@ chrome.runtime.onConnect.addListener((port) => {
       case "mic":
         void dictation(tabId, msg.action);
         break;
+      case "saveJob": {
+        // Role from the page's main heading (job pages put the title there), else the tab title.
+        const role = roleFromTitle(msg.heading.length > 2 && msg.heading.length < 120 ? msg.heading : msg.title);
+        const job = newApplication({ company: companyFromUrl(msg.url), role, url: msg.url, source: "you", status: "saved" });
+        await setApplications(upsertApplication(await getApplications(), job));
+        break;
+      }
       case "openSettings":
         if (msg.section) void chrome.tabs.create({ url: chrome.runtime.getURL(`options.html#${msg.section}`) });
         else void chrome.runtime.openOptionsPage();
@@ -213,3 +221,20 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason === "install") await chrome.runtime.openOptionsPage();
 });
 chrome.runtime.onStartup.addListener(createMenus);
+
+// ---------- Follow-up reminder: a number on Hepi's toolbar icon ----------
+
+async function updateFollowUpBadge() {
+  const due = (await getApplications()).filter((a) => needsFollowUp(a)).length;
+  await chrome.action.setBadgeBackgroundColor({ color: "#0F766E" });
+  await chrome.action.setBadgeText({ text: due ? String(Math.min(due, 99)) : "" });
+  await chrome.action.setTitle({ title: due ? `Hepi: ${due} job application${due === 1 ? "" : "s"} to follow up on (Alt+Shift+H)` : "Hepi (Alt+Shift+H)" });
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.applications) void updateFollowUpBadge().catch(() => {});
+});
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "follow-ups") void updateFollowUpBadge().catch(() => {});
+});
+void chrome.alarms.create("follow-ups", { periodInMinutes: 360 });
+void updateFollowUpBadge().catch(() => {});
