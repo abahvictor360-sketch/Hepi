@@ -169,7 +169,13 @@ try {
   step("Guide me summarised the page and suggested next steps, then turned off");
 
   // Saved answer + log stored locally.
-  const stored = await sw.evaluate(() => chrome.storage.local.get(["savedAnswers", "log", "siteNotes"]));
+  const stored = await sw.evaluate(() => chrome.storage.local.get(["savedAnswers", "log", "siteNotes", "applications"]));
+  // The fake AI didn't call record_application: Hepi tracked the approved send itself.
+  assert.equal(stored.applications?.length, 1, "the sent application is in the tracker");
+  assert.equal(stored.applications[0].source, "hepi");
+  assert.equal(stored.applications[0].status, "applied");
+  assert.equal(new URL(stored.applications[0].url).host, new URL(site.url).host);
+  step("the sent application was added to the tracker");
   assert.equal(stored.siteNotes?.length, 1);
   assert.equal(stored.siteNotes[0].host, new URL(site.url).host);
   assert.match(stored.siteNotes[0].text, /searchable dropdown/);
@@ -265,6 +271,22 @@ try {
   assert.equal(await opts.locator("#fullName").inputValue(), "Ada Obi");
   await opts.locator('nav a[href="#notes"]').click();
   await opts.locator("#noteList li", { hasText: "searchable dropdown" }).waitFor();
+  // The application tracker: listed, status can change, spreadsheet export works.
+  await opts.locator('nav a[href="#applications"]').click();
+  const appRow = opts.locator("#appList li").first();
+  await appRow.waitFor();
+  await appRow.locator("select").selectOption("interview");
+  await opts.locator("#appSummary", { hasText: "1 interview" }).waitFor();
+  await opts.locator("#appCompany").fill("Globex");
+  await opts.locator("#appRole").fill("Support Engineer");
+  await opts.locator("#appForm button[type=submit]").click();
+  await opts.locator("#appList li", { hasText: "Support Engineer at Globex" }).waitFor();
+  const download = opts.waitForEvent("download");
+  await opts.locator("#exportApps").click();
+  const csv = readFileSync(await (await download).path(), "utf8");
+  assert.match(csv, /^Company,Role,Status/);
+  assert.match(csv, /Globex,Support Engineer,Applied/);
+  assert.match(csv, /Interview/);
   await opts.addScriptTag({ path: axePath });
   const optViolations = await opts.evaluate(async () => {
     // eslint-disable-next-line no-undef

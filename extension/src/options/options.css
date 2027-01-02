@@ -174,6 +174,12 @@ a { color: var(--accent-text); text-underline-offset: 2px; }
 .list li { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: start; background: var(--surface-2); border-radius: 12px; padding: 12px 14px; }
 .list .q { font-weight: 600; color: var(--label); }
 .list .a { color: var(--label); white-space: pre-wrap; }
+.apps li { grid-template-columns: 1fr; }
+.apps .head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.apps .meta { color: var(--label-2); font-size: 13px; }
+.apps .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.apps textarea { width: 100%; min-height: 44px; }
+.apps .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft, rgba(10,132,255,.15)); color: var(--label); }
 .list:empty::before { content: attr(data-empty); color: var(--label-2); font-size: 14px; }
 .list .doc-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: start; }
 .list .meta { color: var(--label-2); font-size: 13px; }

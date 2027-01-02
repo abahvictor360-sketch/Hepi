@@ -20,7 +20,10 @@ import {
   setSavedAnswers,
   getRecipes,
   setRecipes,
+  getApplications,
+  setApplications,
 } from "../shared/storage";
+import { STATUSES, STATUS_LABEL, counts, needsFollowUp, newApplication, toCsv, update as updateApplication, upsert as upsertApplication, type AppStatus } from "../shared/applications";
 import { MAX_DOC_BYTES, base64ToBytes, docxText, formatOf, newDocId, sizeLabel } from "../shared/docs";
 import { DOCUMENT_KINDS, SPEECH_MODELS } from "../shared/types";
 import { isReady, listCloudModels, listLocalModels, makeModelClient, pullOllamaModel } from "../background/providers";
@@ -814,6 +817,78 @@ $("removeLicense").onclick = async () => {
   await renderPlan();
 };
 void renderPlan();
+
+// ---------- Job applications ----------
+
+async function renderApplications() {
+  const all = await getApplications();
+  const c = counts(all);
+  $("appSummary").textContent = all.length
+    ? `${all.length} application${all.length === 1 ? "" : "s"}: ${c.applied} waiting, ${c.interview} interview${c.interview === 1 ? "" : "s"}, ${c.offer} offer${c.offer === 1 ? "" : "s"}.${c.followUp ? ` ${c.followUp} to follow up on.` : ""}`
+    : "No applications yet. When Hepi sends one, it appears here.";
+  const filter = $<HTMLSelectElement>("appFilter").value;
+  const shown = all.filter((a) => filter === "all" || (filter === "followup" ? needsFollowUp(a) : a.status === filter));
+  const list = $("appList");
+  list.replaceChildren();
+  if (!shown.length && all.length) list.innerHTML = `<li class="muted">Nothing here with this filter.</li>`;
+  for (const a of shown) {
+    const li = document.createElement("li");
+    const title = [a.role, a.company].filter(Boolean).join(" at ") || a.url || "Application";
+    const safeUrl = /^https?:\/\//.test(a.url) ? a.url : "";
+    li.innerHTML = `
+      <div class="head">
+        <span class="q">${safeUrl ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(title)}</a>` : escapeHtml(title)}</span>
+        <span class="meta">Applied ${new Date(a.appliedAt).toLocaleDateString()}${a.source === "hepi" ? " by Hepi" : ""}${needsFollowUp(a) ? ` · <span class="badge">Follow up</span>` : ""}</span>
+      </div>
+      <div class="controls">
+        <select aria-label="Status of ${escapeHtml(title)}" data-status="${escapeHtml(a.id)}">${STATUSES.map((s) => `<option value="${s}" ${s === a.status ? "selected" : ""}>${STATUS_LABEL[s]}</option>`).join("")}</select>
+        <button type="button" class="btn" data-remove="${escapeHtml(a.id)}" aria-label="Remove ${escapeHtml(title)}">Remove</button>
+      </div>
+      <textarea aria-label="Notes for ${escapeHtml(title)}" placeholder="Notes: interview date, contact, salary…" data-notes="${escapeHtml(a.id)}"></textarea>`;
+    li.querySelector("textarea")!.value = a.notes;
+    list.append(li);
+  }
+}
+$("appFilter").onchange = () => void renderApplications();
+$("appList").addEventListener("change", async (e) => {
+  const t = e.target as HTMLElement;
+  if (t instanceof HTMLSelectElement && t.dataset.status) {
+    await setApplications(updateApplication(await getApplications(), t.dataset.status, { status: t.value as AppStatus }));
+    await renderApplications();
+  } else if (t instanceof HTMLTextAreaElement && t.dataset.notes) {
+    await setApplications(updateApplication(await getApplications(), t.dataset.notes, { notes: t.value }));
+  }
+});
+$("appList").addEventListener("click", async (e) => {
+  const id = (e.target as HTMLElement).closest<HTMLElement>("[data-remove]")?.dataset.remove;
+  if (!id || !confirm("Remove this application from your list?")) return;
+  await setApplications((await getApplications()).filter((a) => a.id !== id));
+  await renderApplications();
+});
+$("appForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const company = $<HTMLInputElement>("appCompany").value;
+  const role = $<HTMLInputElement>("appRole").value;
+  const url = $<HTMLInputElement>("appUrl").value.trim();
+  if (!company.trim() && !role.trim()) return status("appFormStatus", "Add the company or the job title.", "err");
+  if (url && !/^https?:\/\//.test(url)) return status("appFormStatus", "The link should start with https://", "err");
+  await setApplications(upsertApplication(await getApplications(), newApplication({ company, role, url, source: "you" })));
+  ($("appForm") as HTMLFormElement).reset();
+  status("appFormStatus", "Added.", "ok");
+  await renderApplications();
+});
+$("exportApps").onclick = async () => {
+  const blob = new Blob([toCsv(await getApplications())], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `hepi-applications-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+void renderApplications();
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.applications && !(document.activeElement instanceof HTMLTextAreaElement)) void renderApplications();
+});
 
 /** What Hepi remembers, one line per site and request, each with Forget. */
 async function renderMemory() {

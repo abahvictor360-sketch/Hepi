@@ -27,6 +27,7 @@
       <a href="#start">Getting started</a>
       <a href="#profile">My profile</a>
       <a href="#documents">My documents</a>
+      <a href="#applications">Applications</a>
       <a href="#answers">Saved answers</a>
       <a href="#notes">Site notes</a>
       <a href="#rules">My rules</a>
@@ -254,6 +255,31 @@
         </div>
         <span class="status" id="docStatus" role="status"></span>
         <p class="hint">Word and text files are read in your browser. A PDF is read by Claude if you use Claude, otherwise in your browser. Files stay in this browser.</p>
+      </section>
+
+      <section id="applications" aria-labelledby="applications-h">
+        <h2 id="applications-h">Job applications</h2>
+        <p class="muted">Every application Hepi sends is added here, and you can add your own. Keep the status up to date and Hepi reminds you to follow up after a week with no news. This list stays in this browser.</p>
+        <p class="notice-box" id="appSummary" role="status"></p>
+        <div class="row">
+          <select id="appFilter" aria-label="Show">
+            <option value="all">All applications</option>
+            <option value="followup">Follow up</option>
+            <option value="applied">Applied</option>
+            <option value="interview">Interview</option>
+            <option value="offer">Offer</option>
+            <option value="rejected">Not selected</option>
+            <option value="withdrawn">Withdrawn</option>
+          </select>
+          <button type="button" class="btn" id="exportApps">Download as spreadsheet (CSV)</button>
+        </div>
+        <ul id="appList" class="list apps" aria-label="Your applications"></ul>
+        <form id="appForm" class="grid">
+          <div class="field"><label for="appCompany">Company</label><input id="appCompany" autocomplete="off" /></div>
+          <div class="field"><label for="appRole">Job title</label><input id="appRole" autocomplete="off" /></div>
+          <div class="field"><label for="appUrl">Link to the job <span class="opt">(optional)</span></label><input id="appUrl" type="url" placeholder="https://" /></div>
+          <div class="row"><button type="submit" class="btn">Add application</button><span class="status" id="appFormStatus" role="status"></span></div>
+        </form>
       </section>
 
       <section id="answers" aria-labelledby="answers-h">

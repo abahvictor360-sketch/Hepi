@@ -5,7 +5,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { neutralize, snapshotToText } from "../shared/format";
 import { checkAction, findInjection } from "../shared/safety";
 import { addSpend, getSpend, money } from "../shared/budget";
-import { appendLog, getDocuments, getProfile, getRecipes, getSavedAnswers, getSettings, getSiteNotes, saveAnswer, setRecipes, setSiteNotes } from "../shared/storage";
+import { companyFromUrl, looksLikeJobApplication, newApplication, upsert } from "../shared/applications";
+import { appendLog, getApplications, setApplications, getDocuments, getProfile, getRecipes, getSavedAnswers, getSettings, getSiteNotes, saveAnswer, setRecipes, setSiteNotes } from "../shared/storage";
 import { lockedMessage, planState, useTask } from "./plan";
 import { findRecipe, goalKey, matchElement, recordStep, replayInput, saveRecipe, worthKeeping, type Recipe, type RecipeStep } from "../shared/memory";
 import { checkNote, notesText, withNote } from "../shared/notes";
@@ -80,6 +81,9 @@ export class Task {
   private unrepeatable = false;
   /** Tools this task may not use (not offered to the AI, and refused if it asks anyway). */
   private hiddenTools = new Set<string>();
+  /** A job application Hepi sent (approved final click on an application page), for the tracker. */
+  private sentApplication: { url: string; title: string } | null = null;
+  private applicationRecorded = false;
 
   // ---------- Controls from the panel ----------
 
@@ -89,6 +93,7 @@ export class Task {
     this.waiter?.resolve({ approved: false, answer: "" });
     this.waiter = null;
     this.update({ status: "stopped", needsYou: null, thinking: "" });
+    void this.trackSent().catch(() => {}); // a send that already went through still counts
     void page.act(this.tabId, { type: "clearHighlight" }).catch(() => {});
     void this.log("task", "Stopped by user");
   }
@@ -255,6 +260,7 @@ export class Task {
     } catch (e) {
       if (this.abort.signal.aborted || e instanceof Anthropic.APIUserAbortError) return;
       const message = friendlyError(e);
+      await this.trackSent().catch(() => {});
       await this.log("error", message);
       this.update({ status: "error", error: message, needsYou: null, thinking: "" });
       void page.act(this.tabId, { type: "clearHighlight" }).catch(() => {});
@@ -274,8 +280,19 @@ export class Task {
     if (step) this.recorded.push(step);
   }
 
+  /** A job application Hepi sent but the AI didn't record: add it to the tracker anyway. */
+  private async trackSent() {
+    if (!this.sentApplication || this.applicationRecorded) return;
+    const { url, title } = this.sentApplication;
+    const role = title.replace(/\s*[|\-–—:]\s*(apply|application|careers?|jobs?).*$/i, "").replace(/^(apply( now)?( for)?|application( for)?)[:\s-]*/i, "").trim();
+    await setApplications(upsert(await getApplications(), newApplication({ company: companyFromUrl(url), role, url, source: "hepi" }))).catch(() => {});
+    this.applicationRecorded = true;
+    this.addStep("Added to your applications", role || url);
+  }
+
   /** Saves how this task was done (only when it finished, on one site, and did something). */
   private async keepRecipe(summary: string) {
+    await this.trackSent();
     if (!this.settings?.memory || this.unrepeatable || !this.recordHost || !worthKeeping(this.recorded)) return;
     const recipe: Recipe = {
       id: `r${Date.now().toString(36)}`,
@@ -334,6 +351,7 @@ export class Task {
     const saved = recipe.costUsd > 0 ? ` That saved about ${money(recipe.costUsd)}.` : "";
     await setRecipes((await getRecipes()).map((x) => (x.id === recipe.id ? { ...x, uses: x.uses + 1, lastUsed: Date.now() } : x))).catch(() => {});
     await this.log("task", `Repeated from memory: ${recipe.goal}`);
+    await this.trackSent();
     this.finish(`${recipe.summary}\n\nDone from memory of an earlier run, without the AI.${saved}`);
     return { done: true, snap, note: "" };
   }
@@ -504,6 +522,10 @@ export class Task {
             return { result: err(use, "The user declined this action. Do not try it again. If the task can't continue, call finish.") };
           }
           await this.log("user", `Approved: ${verdict.reason}`);
+          // An approved send on a job application page: remember it for the tracker in case the AI doesn't.
+          if (verdict.important && action.type === "click" && looksLikeJobApplication(`${snap.title} ${snap.url} ${snap.elements.map((e) => e.label).join(" ").slice(0, 2000)}`)) {
+            this.sentApplication = { url: snap.url, title: snap.title };
+          }
         }
 
         this.setStep(step, "working");
@@ -574,6 +596,18 @@ export class Task {
         await this.log("action", res.message);
         if (res.ok) this.recordFill(label, `📎 ${doc.name}`, false);
         return { result: res.ok ? ok(use, res.message) : err(use, res.message), acted: true };
+      }
+
+      case "record_application": {
+        const frame = snap.frames?.find((f) => looksLikeJobApplication(`${f.title} ${f.url}`));
+        const url = /^https?:\/\//.test(String(input.url ?? "")) ? String(input.url) : (frame?.url ?? snap.url);
+        const a = newApplication({ company: String(input.company ?? ""), role: String(input.role ?? ""), url, source: "hepi" });
+        if (!a.company && !a.role) return { result: err(use, "Give the company and the job title.") };
+        await setApplications(upsert(await getApplications(), a));
+        this.applicationRecorded = true;
+        this.addStep("Added to your applications", [a.role, a.company].filter(Boolean).join(" at "));
+        await this.log("task", `Tracked application: ${a.role} at ${a.company}`);
+        return { result: ok(use, "Added to the user's application tracker.") };
       }
 
       case "remember_site_note": {

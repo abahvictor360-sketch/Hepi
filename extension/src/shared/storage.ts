@@ -1,5 +1,6 @@
 // Local storage helpers. Everything stays in the browser on the user's computer.
 import type { Recipe } from "./memory";
+import type { Application } from "./applications";
 import type { SiteNote } from "./notes";
 import {
   DEFAULT_SETTINGS,
@@ -57,6 +58,15 @@ export async function getSiteNotes(): Promise<SiteNote[]> {
 
 export async function setSiteNotes(siteNotes: SiteNote[]): Promise<void> {
   await chrome.storage.local.set({ siteNotes });
+}
+
+export async function getApplications(): Promise<Application[]> {
+  const { applications } = await chrome.storage.local.get("applications");
+  return (applications as Application[] | undefined) ?? [];
+}
+
+export async function setApplications(applications: Application[]): Promise<void> {
+  await chrome.storage.local.set({ applications });
 }
 
 export async function getRecipes(): Promise<Recipe[]> {
